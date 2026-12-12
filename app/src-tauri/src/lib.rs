@@ -528,8 +528,12 @@ async fn download_cancel(app: tauri::AppHandle, app_name: String, install: tauri
 }
 
 #[tauri::command]
-fn installed_list(install: tauri::State<'_, AppInstall>) -> Vec<InstalledGame> {
+fn installed_list(app: tauri::AppHandle, install: tauri::State<'_, AppInstall>) -> Vec<InstalledGame> {
     forget_pieces_epic_removed(&install);
+    // A game uninstalled with Epic's launcher (or its folder deleted) isn't shown as installed.
+    if !install.downloads.forget_gone_games().is_empty() {
+        let _ = app.emit("downloads-changed", install.downloads.view());
+    }
     install.downloads.store.installed()
 }
 

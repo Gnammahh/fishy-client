@@ -541,6 +541,30 @@ impl Downloads {
         Ok(removed)
     }
 
+    /// Forgets the games uninstalled or deleted outside Fishy Client (their folder is gone), with
+    /// their pieces and waiting downloads. A game whose download is running waits for next time.
+    /// Returns the games forgotten.
+    pub fn forget_gone_games(&self) -> Vec<String> {
+        let mut inner = self.lock();
+        let all = self.store.installed();
+        let mut forgotten = Vec::new();
+        for app in fishy_core::install::uninstall::games_gone(&all, |p| p.exists()) {
+            let of_game = |j: &Job| j.info.app_name == app || j.info.parent.as_deref() == Some(app.as_str());
+            if inner.wiping || inner.jobs.iter().any(|j| of_game(j) && matches!(j.state, JobState::Downloading | JobState::Removing)) {
+                continue;
+            }
+            match fishy_core::install::uninstall::forget_gone_game(&self.store, &app) {
+                Ok(()) => {
+                    inner.jobs.retain(|j| !of_game(j));
+                    tracing::info!("forgot {app}: its folder is gone");
+                    forgotten.push(app);
+                }
+                Err(e) => tracing::warn!("couldn't forget {app}: {}", e.log_reason()),
+            }
+        }
+        forgotten
+    }
+
     /// Why Cancel can't stop this game's download, if it can't (spec §6u).
     pub fn cancel_refusal(&self, app_name: &str) -> Option<&'static str> {
         let info = {
@@ -1063,6 +1087,26 @@ mod tests {
         let can = |app: &str| v.items.iter().find(|i| i.app_name == app).unwrap().can_cancel;
         assert!(!can("Old"));
         assert!(can("New"));
+    }
+
+    #[test]
+    fn a_game_deleted_outside_fishy_leaves_the_list_with_its_waiting_update() {
+        let (dir, d) = fortnite_with_lego();
+        std::fs::remove_dir_all(dir.path().join("Fortnite")).unwrap(); // uninstalled with Epic's launcher
+        d.lock().jobs[0].state = JobState::Error; // its update failed: "Couldn't write to …"
+        assert_eq!(d.forget_gone_games(), vec!["Fortnite".to_string()]);
+        assert!(d.lock().jobs.is_empty(), "the game's and the piece's updates are gone");
+        assert!(d.store.installed().is_empty());
+        assert!(d.forget_gone_games().is_empty(), "nothing left to forget");
+    }
+
+    #[test]
+    fn a_gone_game_that_is_downloading_is_left_for_later() {
+        let (dir, d) = fortnite_with_lego();
+        std::fs::remove_dir_all(dir.path().join("Fortnite")).unwrap();
+        d.lock().jobs[0].state = JobState::Downloading;
+        assert!(d.forget_gone_games().is_empty());
+        assert_eq!(d.store.installed().len(), 2);
     }
 
     #[test]

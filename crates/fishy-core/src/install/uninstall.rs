@@ -1,7 +1,7 @@
 //! Removing games and cancelled downloads. Only files the manifest lists are deleted, then folders
 //! left empty (deepest first), so anything the user added to the game folder stays.
 use super::manifest::{parse_manifest, Manifest};
-use super::store::{file_path, InstallStore, JobInfo};
+use super::store::{file_path, InstallStore, InstalledGame, JobInfo};
 use super::InstallError;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,32 @@ pub fn discard_update(store: &InstallStore, job: &JobInfo) -> Result<(), Install
         return Err(InstallError::InUse);
     }
     store.remove_job(&job.app_name).map_err(|e| InstallError::Io { folder: job.install_path.display().to_string(), detail: e.to_string() })
+}
+
+/// Installed games (not their add-on pieces) whose folder is gone while the drive it was on is
+/// still there: uninstalled or deleted outside Fishy Client, for example with Epic's launcher.
+/// A drive that's unplugged doesn't count, so a game on a USB drive comes back with it.
+pub fn games_gone(installed: &[InstalledGame], exists: impl Fn(&Path) -> bool) -> Vec<String> {
+    installed
+        .iter()
+        .filter(|g| g.parent.is_none())
+        .filter(|g| !exists(&g.install_path) && g.install_path.ancestors().last().is_some_and(&exists))
+        .map(|g| g.app_name.clone())
+        .collect()
+}
+
+/// Forgets a game that's gone (see [`games_gone`]): its record, its pieces' records and their
+/// saved downloads. No game file is touched (there are none left).
+pub fn forget_gone_game(store: &InstallStore, app: &str) -> Result<(), InstallError> {
+    let all = store.installed();
+    let game = all.iter().find(|g| g.app_name == app && g.parent.is_none()).ok_or(InstallError::NotInstalled)?;
+    let io = |e: std::io::Error| InstallError::Io { folder: game.install_path.display().to_string(), detail: e.to_string() };
+    let pieces = all.iter().filter(|g| g.parent.as_deref() == Some(app)).map(|g| g.app_name.as_str());
+    for name in pieces.chain(std::iter::once(app)) {
+        store.remove_job(name).map_err(io)?;
+        store.forget_installed(name).map_err(io)?;
+    }
+    Ok(())
 }
 
 /// Deletes the manifest's files under `root` and the folders left empty. False if a file that
@@ -184,6 +210,45 @@ mod tests {
         std::fs::write(aside.join("new.pak"), b"half").unwrap();
         uninstall(&e.store, "Tide").unwrap();
         assert!(!root(&e).exists(), "nothing left, the side folder included");
+    }
+
+    #[test]
+    fn a_game_whose_folder_was_deleted_is_gone_unless_its_drive_is_missing() {
+        let e = installed();
+        e.store.finish_install(&e.job, &sample()).unwrap();
+        let mut piece = e.job.clone();
+        piece.app_name = "TidePiece".into();
+        piece.parent = Some("Tide".into());
+        e.store.save_job(&piece, &build_binary(&sample(), true)).unwrap();
+        e.store.finish_install(&piece, &sample()).unwrap();
+        let all = e.store.installed();
+        assert!(games_gone(&all, |p| p.exists()).is_empty(), "the folder is there");
+        std::fs::remove_dir_all(root(&e)).unwrap(); // uninstalled with Epic's launcher
+        assert_eq!(games_gone(&all, |p| p.exists()), vec!["Tide".to_string()], "the game, not its piece");
+        let drive_unplugged = |p: &Path| p.exists() && p.parent().is_some();
+        assert!(games_gone(&all, drive_unplugged).is_empty(), "an unplugged drive isn't an uninstall");
+    }
+
+    #[test]
+    fn forgetting_a_gone_game_drops_it_its_pieces_and_their_downloads() {
+        let e = installed();
+        e.store.finish_install(&e.job, &sample()).unwrap();
+        let mut piece = e.job.clone();
+        piece.app_name = "TidePiece".into();
+        piece.parent = Some("Tide".into());
+        e.store.save_job(&piece, &build_binary(&sample(), true)).unwrap();
+        e.store.finish_install(&piece, &sample()).unwrap();
+        let mut update = e.job.clone();
+        update.update_from = Some("1".into());
+        e.store.save_job(&update, &build_binary(&sample(), true)).unwrap();
+        e.store.finish_install(&JobInfo { app_name: "Other".into(), install_path: root(&e).with_file_name("Other"), ..e.job.clone() }, &sample()).ok();
+        std::fs::remove_dir_all(root(&e)).unwrap();
+
+        forget_gone_game(&e.store, "Tide").unwrap();
+        let left: Vec<String> = e.store.installed().into_iter().map(|g| g.app_name).collect();
+        assert!(!left.contains(&"Tide".to_string()) && !left.contains(&"TidePiece".to_string()), "{left:?}");
+        assert!(e.store.pending_jobs().iter().all(|j| j.app_name != "Tide"), "its waiting update goes");
+        assert!(e.store.installed_manifest("Tide").is_err());
     }
 
     #[test]

@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.1.1",
+    "date": "2026-12-12",
+    "items": [
+      "Works with Epic's new launcher (December 2026): it moved its list of installed games, so Fishy Client couldn't see them to add them, or to tell which Fortnite extras Epic still uses. Both the old and the new launcher work now.",
+      "A game Epic lists twice (like Rocket League Sideswipe's phone versions) shows only once."
+    ]
+  },
+  {
     "version": "2.1.0",
     "date": "2026-12-12",
     "items": [

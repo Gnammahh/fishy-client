@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.1.0",
+    "date": "2026-12-12",
+    "items": [
+      "Move a game to another folder or drive: open its Manage box and press Move…. On the same drive it's instant; to another drive you see a progress bar and can Stop. Until it's done, the game stays where it was.",
+      "Locate a game that's already on your PC: in its Install box press Locate its folder. If every file is there it's installed at once; otherwise Download them fetches only what's missing.",
+      "Remove from Fishy Client (in the Manage box): Fishy Client forgets the game but keeps its files. Handy for games you also use with Epic's launcher.",
+      "Fixed: a game uninstalled with Epic's launcher no longer stays \"installed\" in Fishy Client with an update that can't work."
+    ]
+  },
+  {
     "version": "2.0.3",
     "date": "2026-12-12",
     "items": [

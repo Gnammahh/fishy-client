@@ -4,7 +4,8 @@
   import FishLoader from "$lib/loader/FishLoader.svelte";
   import PixelButton from "$lib/ui/PixelButton.svelte";
   import { formatBytes } from "$lib/progress/progress";
-  import { epicFolder, forgetInstall, getInstallOptions, pickFolder, startInstall, type InstallOptions } from "./installs";
+  import { epicFolder, forgetInstall, getInstallOptions, pickFolder, refreshInstalled, startInstall, type InstallOptions } from "./installs";
+  import { locateAdd, locateRepair } from "$lib/import/epicImport";
 
   let { game, onclose }: { game: Game; onclose: () => void } = $props();
   /** Closing without installing frees the file list Fishy Client fetched for the box. */
@@ -56,6 +57,37 @@
     else onclose();
   }
 
+  // Locate (spec §6v): a folder where the game already is.
+  let located = $state<string | null>(null);
+  let locating = $state(false);
+  let found = $state(false);
+  let missing = $state<{ files: number; bytes: number } | null>(null);
+  let locateError = $state("");
+
+  async function locate() {
+    const folder = await pickFolder().catch(() => null);
+    if (!folder) return;
+    located = folder;
+    locating = true;
+    locateError = "";
+    missing = null;
+    const r = await locateAdd(game.app_name, folder);
+    locating = false;
+    if (r.kind === "added") {
+      found = true;
+      await refreshInstalled();
+    } else if (r.kind === "missing") missing = { files: r.files, bytes: r.bytes };
+    else locateError = r.message;
+  }
+
+  async function downloadMissing() {
+    if (!located) return;
+    locating = true;
+    locateError = (await locateRepair(game.app_name, located)) ?? "";
+    locating = false;
+    if (!locateError) cancel();
+  }
+
   onMount(() => {
     epicFolder().then((f) => (epic = f));
     dialog?.focus();
@@ -88,8 +120,27 @@
       <div class="actions">
         <PixelButton variant="ghost" onclick={cancel}>Cancel</PixelButton>
       </div>
+    {:else if found}
+      <p class="found" role="status">Found {game.title}. It's in your Library.</p>
+      <div class="actions">
+        <PixelButton onclick={cancel}>Close</PixelButton>
+      </div>
     {:else if options.has_parts}
       <p class="parts">This game has optional parts. Install it with Epic's launcher; Fishy Client adds it by itself afterwards.</p>
+    {#if !found}
+      <div class="locate">
+        {#if locating}
+          <span role="status">Checking the folder's files…</span>
+        {:else if missing}
+          <span>{missing.files} {missing.files === 1 ? "file is" : "files are"} missing or different ({formatBytes(missing.bytes)}).</span>
+          <PixelButton onclick={downloadMissing}>Download them</PixelButton>
+        {:else}
+          <span>Already on this PC?</span>
+          <button class="text-btn" onclick={locate}>Locate its folder</button>
+        {/if}
+      </div>
+      {#if locateError}<p class="error" role="alert">{locateError}</p>{/if}
+    {/if}
       <div class="actions">
         <PixelButton variant="ghost" onclick={cancel}>Close</PixelButton>
       </div>
@@ -109,6 +160,20 @@
       {#if options.note}<p class="note">{options.note}</p>{/if}
       {#if options.error}<p class="error" role="alert">{options.error}</p>{/if}
       {#if startError}<p class="error" role="alert">{startError}</p>{/if}
+    {#if !found}
+      <div class="locate">
+        {#if locating}
+          <span role="status">Checking the folder's files…</span>
+        {:else if missing}
+          <span>{missing.files} {missing.files === 1 ? "file is" : "files are"} missing or different ({formatBytes(missing.bytes)}).</span>
+          <PixelButton onclick={downloadMissing}>Download them</PixelButton>
+        {:else}
+          <span>Already on this PC?</span>
+          <button class="text-btn" onclick={locate}>Locate its folder</button>
+        {/if}
+      </div>
+      {#if locateError}<p class="error" role="alert">{locateError}</p>{/if}
+    {/if}
       <div class="actions">
         <PixelButton variant="ghost" onclick={changeFolder}>Change folder</PixelButton>
         {#if epic && !options.install_path.toLowerCase().startsWith(epic.toLowerCase() + "\\")}
@@ -204,5 +269,27 @@
   }
   .spacer {
     flex: 1;
+  }
+  /* Locate (spec §6v): a quiet line under the folder details. */
+  .locate {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    color: var(--text-2);
+    font-size: 0.9em;
+    margin-top: 8px;
+  }
+  .text-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--aqua);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .found {
+    color: var(--success);
   }
 </style>

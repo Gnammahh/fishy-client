@@ -81,6 +81,38 @@ pub enum AddOutcome {
     Error { message: String, signed_out: bool },
 }
 
+/// A folder the user picked with Locate (spec §6v), as if Epic's list had it. No local file list
+/// is used (an empty installation GUID): Epic's newest one is fetched and every file checked.
+fn located_item(game: &Game, folder: std::path::PathBuf) -> EpicItem {
+    EpicItem {
+        app_name: game.app_name.clone(),
+        title: game.title.clone(),
+        install_path: folder,
+        installation_guid: String::new(),
+        version: String::new(),
+        namespace: game.namespace.clone(),
+        catalog_item_id: game.catalog_item_id.clone(),
+        parent: None,
+    }
+}
+
+/// Why Locate can't use this folder for `app`, if it can't.
+fn locate_refusal(app: &str, folder: &std::path::Path, installed: &[InstalledGame]) -> Option<String> {
+    if installed.iter().any(|g| g.app_name == app) {
+        return Some(REFRESH.into());
+    }
+    if !folder.is_dir() {
+        return Some("Couldn't find that folder.".into());
+    }
+    let same = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(folder.to_string_lossy().trim_end_matches(['\\', '/']));
+    installed.iter().find(|g| same(&g.install_path)).map(|g| format!("{} is installed in that folder. Pick a different folder.", g.title))
+}
+
+/// A located folder where none of the game's files are: it isn't the game.
+fn not_the_game(title: &str, check: &epic::FileCheck) -> Option<String> {
+    check.good.is_empty().then(|| format!("This folder doesn't have {title} in it."))
+}
+
 fn piece_missing(title: &str) -> String {
     format!("Couldn't import {title}: a part of it is missing. Open it once in Epic's launcher, then try again.")
 }
@@ -194,23 +226,62 @@ pub async fn epic_import_add(
     library: tauri::State<'_, AppLibrary>,
     install: tauri::State<'_, AppInstall>,
 ) -> Result<AddOutcome, String> {
+    let Some((item, game)) = find(&app_name, &library, &install) else { return Ok(AddOutcome::Error { message: REFRESH.into(), signed_out: false }) };
+    add(&app, item, game, &auth, &install, false).await
+}
+
+/// Locate (spec §6v): checks a folder the user picked like an import and adds the game if every
+/// file is there.
+#[tauri::command]
+pub async fn locate_add(
+    app: tauri::AppHandle,
+    app_name: String,
+    folder: String,
+    auth: tauri::State<'_, AppAuth>,
+    library: tauri::State<'_, AppLibrary>,
+    install: tauri::State<'_, AppInstall>,
+) -> Result<AddOutcome, String> {
+    let (item, game) = match located(&app_name, &folder, &library, &install) {
+        Ok(x) => x,
+        Err(message) => return Ok(AddOutcome::Error { message, signed_out: false }),
+    };
+    add(&app, item, game, &auth, &install, true).await
+}
+
+/// The Library game and the picked folder as an item, or why Locate can't use them.
+fn located(app_name: &str, folder: &str, library: &AppLibrary, install: &AppInstall) -> Result<(EpicItem, Game), String> {
+    let game = library.cache.load().and_then(|c| c.games.into_iter().find(|g| g.app_name == app_name)).ok_or_else(|| REFRESH.to_string())?;
+    let folder = std::path::PathBuf::from(folder);
+    if let Some(r) = locate_refusal(app_name, &folder, &install.downloads.store.installed()) {
+        return Err(r);
+    }
+    if install.downloads.has_job(app_name) {
+        return Err(REFRESH.into());
+    }
+    Ok((located_item(&game, folder), game))
+}
+
+async fn add(app: &tauri::AppHandle, item: EpicItem, game: Game, auth: &AppAuth, install: &AppInstall, located: bool) -> Result<AddOutcome, String> {
+    let app_name = item.app_name.clone();
     let error = |message: String, signed_out: bool| Ok(AddOutcome::Error { message, signed_out });
-    let Some((item, game)) = find(&app_name, &library, &install) else { return error(REFRESH.into(), false) };
     let Some(_checking) = install.checking.take(&app_name) else { return error(being_checked(&game.title), false) };
-    let mut list = match pieces(&app, &item, &game, &auth, &install, false).await {
+    let mut list = match pieces(app, &item, &game, auth, install, located).await {
         Ok(l) => l,
         Err((message, signed_out)) => return error(message, signed_out),
     };
     let before = install.downloads.store.installed();
     list.retain(|p| !recorded_piece(&p.item.app_name, p.item.parent.as_deref(), &before));
     let (mut files, mut bytes) = (0, 0);
-    for p in &list {
+    for (n, p) in list.iter().enumerate() {
         let result = check(&p.item, &p.m).await;
+        if let (true, 0, Some(m)) = (located, n, not_the_game(&game.title, &result)) {
+            return error(m, false);
+        }
         files += result.bad_files;
         bytes += result.bad_bytes;
     }
     if files > 0 {
-        info!("epic import: {app_name} has {files} files to download");
+        info!("{}: {app_name} has {files} files to download", if located { "locate" } else { "epic import" });
         return Ok(AddOutcome::Missing { files, bytes });
     }
     let store = &install.downloads.store;
@@ -241,10 +312,30 @@ pub async fn epic_import_repair(
     library: tauri::State<'_, AppLibrary>,
     install: tauri::State<'_, AppInstall>,
 ) -> Result<DownloadsView, String> {
-    let downloads = &install.downloads;
     let Some((item, game)) = find(&app_name, &library, &install) else { return Err(REFRESH.into()) };
+    repair(&app, item, game, &auth, &install).await
+}
+
+/// Locate's "Download them" (spec §6v): fetches the missing or different files into the picked
+/// folder (Cancel leaves the folder alone, as for imports).
+#[tauri::command]
+pub async fn locate_repair(
+    app: tauri::AppHandle,
+    app_name: String,
+    folder: String,
+    auth: tauri::State<'_, AppAuth>,
+    library: tauri::State<'_, AppLibrary>,
+    install: tauri::State<'_, AppInstall>,
+) -> Result<DownloadsView, String> {
+    let (item, game) = located(&app_name, &folder, &library, &install)?;
+    repair(&app, item, game, &auth, &install).await
+}
+
+async fn repair(app: &tauri::AppHandle, item: EpicItem, game: Game, auth: &AppAuth, install: &AppInstall) -> Result<DownloadsView, String> {
+    let app_name = item.app_name.clone();
+    let downloads = &install.downloads;
     let Some(_checking) = install.checking.take(&app_name) else { return Err(being_checked(&game.title)) };
-    let mut list = pieces(&app, &item, &game, &auth, &install, true).await.map_err(|(m, _)| m)?;
+    let mut list = pieces(app, &item, &game, auth, install, true).await.map_err(|(m, _)| m)?;
     let before = downloads.store.installed();
     list.retain(|p| !recorded_piece(&p.item.app_name, p.item.parent.as_deref(), &before));
     let mut checked = Vec::new();
@@ -272,7 +363,7 @@ pub async fn epic_import_repair(
             return Err(unreadable(&game.title));
         }
         info!("epic import: repair of {} queued ({} files)", p.item.app_name, result.bad_files);
-        downloads.enqueue(&app, job, Arc::new(p.m), None);
+        downloads.enqueue(app, job, Arc::new(p.m), None);
     }
     Ok(downloads.view())
 }
@@ -325,6 +416,38 @@ mod tests {
             namespace: String::new(),
             catalog_item_id: String::new(),
         }
+    }
+
+    #[test]
+    fn a_located_folder_is_checked_like_an_import_with_epics_newest_file_list() {
+        let it = located_item(&game("Kelp"), PathBuf::from(r"D:\Games\Kelp Runner"));
+        assert_eq!(it.app_name, "Kelp");
+        assert_eq!(it.title, "Library Kelp");
+        assert_eq!(it.install_path, PathBuf::from(r"D:\Games\Kelp Runner"));
+        assert_eq!((it.namespace.as_str(), it.catalog_item_id.as_str()), ("ns", "cat"));
+        assert!(it.installation_guid.is_empty(), "no local file list: Epic's newest one is fetched");
+        assert_eq!(it.parent, None);
+    }
+
+    #[test]
+    fn locate_refuses_a_missing_folder_another_games_folder_and_an_installed_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut other = record("Tide");
+        other.title = "Tidepool".into();
+        other.install_path = dir.path().to_path_buf();
+        assert_eq!(locate_refusal("Kelp", &dir.path().join("nope"), &[]), Some("Couldn't find that folder.".to_string()));
+        assert_eq!(locate_refusal("Kelp", dir.path(), std::slice::from_ref(&other)), Some("Tidepool is installed in that folder. Pick a different folder.".to_string()));
+        let upper = PathBuf::from(dir.path().to_string_lossy().to_uppercase());
+        assert!(locate_refusal("Kelp", &upper, std::slice::from_ref(&other)).is_some(), "Windows ignores case");
+        assert_eq!(locate_refusal("Tide", &dir.path().join("x"), std::slice::from_ref(&other)), Some(REFRESH.to_string()), "already installed");
+        std::fs::create_dir(dir.path().join("Kelp")).unwrap();
+        assert_eq!(locate_refusal("Kelp", &dir.path().join("Kelp"), &[other]), None);
+    }
+
+    #[test]
+    fn a_folder_with_none_of_the_games_files_isnt_the_game() {
+        assert_eq!(not_the_game("Kelp Runner", &epic::FileCheck { good: vec![], bad_files: 12, bad_bytes: 900 }), Some("This folder doesn't have Kelp Runner in it.".to_string()));
+        assert_eq!(not_the_game("Kelp Runner", &epic::FileCheck { good: vec![("a".into(), "x.pak".into())], bad_files: 11, bad_bytes: 800 }), None);
     }
 
     #[test]

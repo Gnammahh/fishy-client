@@ -176,3 +176,50 @@ describe("InstallDialog", () => {
     expect(calls.filter(([c]) => c === "install_forget").map(([, a]) => a.appName)).toEqual([game.app_name, game.app_name]);
   });
 });
+
+describe("Locate (spec §6v)", () => {
+  const FOLDER = "D:\\Games\\Tidepool Odyssey";
+
+  it("a_folder_with_every_file_adds_the_game", async () => {
+    const calls = mock({ install_options: () => options(), pick_folder: () => FOLDER, locate_add: () => ({ kind: "added" }), installed_list: () => [] });
+    render(InstallDialog, { game, onclose: vi.fn() });
+    await fireEvent.click(await screen.findByRole("button", { name: "Locate its folder" }));
+    expect(await screen.findByText("Found Tidepool Odyssey. It's in your Library.")).toBeTruthy();
+    expect(calls).toContainEqual(["locate_add", { appName: "Tide", folder: FOLDER }]);
+    expect(calls.map(([c]) => c)).not.toContain("install_start");
+  });
+
+  it("missing_files_offer_download_them_which_queues_only_those", async () => {
+    const onclose = vi.fn();
+    const calls = mock({
+      install_options: () => options(),
+      pick_folder: () => FOLDER,
+      locate_add: () => ({ kind: "missing", files: 3, bytes: 2 * GB }),
+      locate_repair: () => ({ items: [] }),
+    });
+    render(InstallDialog, { game, onclose });
+    await fireEvent.click(await screen.findByRole("button", { name: "Locate its folder" }));
+    expect(await screen.findByText("3 files are missing or different (2.0 GB).")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Download them" }));
+    await waitFor(() => expect(calls).toContainEqual(["locate_repair", { appName: "Tide", folder: FOLDER }]));
+    await waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+
+  it("a_wrong_folder_says_why_and_nothing_is_added", async () => {
+    mock({
+      install_options: () => options(),
+      pick_folder: () => "D:\\Photos",
+      locate_add: () => ({ kind: "error", message: "This folder doesn't have Tidepool Odyssey in it.", signed_out: false }),
+    });
+    render(InstallDialog, { game, onclose: vi.fn() });
+    await fireEvent.click(await screen.findByRole("button", { name: "Locate its folder" }));
+    expect(await screen.findByText("This folder doesn't have Tidepool Odyssey in it.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Install" })).toBeTruthy();
+  });
+
+  it("works_for_a_game_with_optional_parts_too", async () => {
+    mock({ install_options: () => options({ has_parts: true }) });
+    render(InstallDialog, { game, onclose: vi.fn() });
+    expect(await screen.findByRole("button", { name: "Locate its folder" })).toBeTruthy();
+  });
+});

@@ -39,6 +39,25 @@ export async function repairFromEpic(appName: string): Promise<string | null> {
   }
 }
 
+/** Locate (spec §6v): checks a folder already on this PC like an import. */
+export async function locateAdd(appName: string, folder: string): Promise<AddResult> {
+  try {
+    return await invoke<AddResult>("locate_add", { appName, folder });
+  } catch (e) {
+    return { kind: "error", message: message(e), signed_out: false };
+  }
+}
+
+/** Locate's "Download them": queues the missing files into that folder. Error, or null. */
+export async function locateRepair(appName: string, folder: string): Promise<string | null> {
+  try {
+    downloads.set(asItems(await invoke<DownloadsView>("locate_repair", { appName, folder })));
+    return null;
+  } catch (e) {
+    return message(e);
+  }
+}
+
 /** One line per game that couldn't be added straight away (spec §6g). */
 export type Line = { game: Candidate; text: string; repair: boolean; busy: boolean; error: string | null };
 export type NoteState = { scanned: boolean; hidden: boolean; waiting: Candidate[]; checking: string | null; lines: Line[] };

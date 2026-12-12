@@ -739,6 +739,8 @@ pub fn run() {
             epic_import::epic_import_scan,
             epic_import::epic_import_add,
             epic_import::epic_import_repair,
+            epic_import::locate_add,
+            epic_import::locate_repair,
             epic_folder
         ])
         .run(tauri::generate_context!())

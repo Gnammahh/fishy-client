@@ -304,7 +304,6 @@
         <span class="text">
           <span class="name">Installation</span>
           <span class="hint">Size: {formatBytes(rec.install_size)}</span>
-          <span class="path">{rec.install_path}</span>
         </span>
         <span class="buttons">
           <button
@@ -326,6 +325,8 @@
           >
         </span>
       </div>
+      <!-- Its own row: with four buttons beside it, a long folder would break mid-word (spec §6v). -->
+      <span class="path">{rec.install_path}</span>
       {#if checking}
         <div class="check" role="status">
           <span>Checking files… {n(checking.done)} / {n(checking.total)}</span>
@@ -641,7 +642,7 @@
   }
   /* A quiet action, below the main buttons (spec §6v). */
   .text-btn {
-    align-self: flex-start;
+    justify-self: start;
     background: none;
     border: none;
     padding: 0;

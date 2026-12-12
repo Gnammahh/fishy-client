@@ -1605,6 +1605,17 @@ Most of Fishy Client's memory is Microsoft's WebView2, which draws the window. "
 
 **After 2.0.3 (2026-12-12, on `feat/import`, not released yet):** the user uninstalled Fortnite with Epic's launcher, but Fishy Client still showed it as installed, offered its update, and the update failed with "Couldn't write to C:\Program Files\Epic Games\Fortnite". Now, whenever the installed list is read (start-up, refresh), a game whose folder is gone while its drive is still there is forgotten with its pieces and their waiting downloads, touching no files; it shows Install again. An unplugged drive doesn't count (the drive's root must exist), and a game whose download is running waits for the next time. Found and fixed test-first.
 
+**Move, Locate, Remove keeping files (§6v), built 2026-12-12 on `feat/import`, not released yet:** after comparing launchers (Legendary and Heroic read in full, Steam partly; Epic's and GOG's help sites refused automated reading), the three things Fishy Client lacked were built test-first. **Move** (Manage box): rename on one drive, copy with progress and Stop to another; the new place is recorded before the old folder is deleted, and a failure to record undoes the move; pieces move along, shortcuts follow, Play waits. **Locate** (Install box): a folder already on disk is checked like an import against Epic's newest file list; Download them fetches only what's missing. **Remove from Fishy Client**: forgets the game and its downloads, keeps every file. Checked in the dev browser preview (Move's confirmation, progress and result; Locate's "files are missing" line; layout fixed after the preview showed the folder path breaking mid-word next to four buttons, and two sentences glued together without a space). **Tests now:** Rust 543 (core 418 + app 120 + 5), UI 305.
+
+### Still to check by hand (Move, Locate, Remove keeping files)
+- [ ] Move a small game to another folder on the same drive: instant, Play works from the new place
+- [ ] Move a small game to another drive: the progress bar runs, Play works, the old folder is gone
+- [ ] Stop a move to another drive half way: the game still plays from its old folder, nothing left at the new place
+- [ ] A game with a desktop shortcut keeps its icon after moving
+- [ ] Locate: Remove from Fishy Client, then Locate the same folder: the game is installed at once, nothing downloaded
+- [ ] Locate an older copy of a game: "files are missing or different", Download them, then it plays
+- [ ] A game uninstalled with Epic's launcher disappears from Fishy Client's installed games after a restart
+
 ### Still to check by hand (pre-Reddit hardening)
 - [x] Checked 2026-11-25 in `tauri dev` (same permission rules as the built app): the title bar's minimize, maximize/restore (button and double-click), close and dragging still work, and the restore icon changes when the window is maximized or snapped. A missing permission shows as a button that does nothing.
 - [x] Library and Store load, and events reach the page (checked 2026-11-25; one listen permission covers every event). Found and fixed: double-clicking the title bar needs `allow-internal-toggle-maximize`.

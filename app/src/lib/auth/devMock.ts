@@ -39,6 +39,7 @@ function devDownloads() {
     // An add-on piece, like Fortnite's LEGO content (spec §6u): no card, shown under Extra content.
     { app_name: "KelpRunnerReef", title: "Kelp Runner Reef Pack", version: "1.0", install_path: "C:\\Users\\you\\Games\\Kelp Runner", executable: "", launch_parameters: "", install_size: 0.7 * GB, installed_at: new Date().toISOString(), parent: "KelpRunner" },
   ] as { app_name: string; title: string; parent?: string; options?: Record<string, unknown>; [k: string]: unknown }[];
+  let moveStopped = false;
   const send = () => emit("downloads-changed", { items: [...items].sort((a, b) => rank(a.state) - rank(b.state)) });
   const rank = (s: string) => (s === "downloading" ? 0 : s === "queued" ? 1 : 2);
   const pump = () => {
@@ -78,10 +79,48 @@ function devDownloads() {
           return { items };
         }
         case "installed_list":
-          return installed;
+          // Fresh copies, like the real app's JSON, so changed records show (spec §6v).
+          return installed.map((g) => ({ ...g }));
         // As if Epic's launcher also lists the pack (the usual case: pieces come from Epic).
         case "pieces_in_epic":
           return installed.filter((g) => g.parent === (args as { appName: string }).appName).map((g) => g.app_name);
+        // Move, Locate and Remove from Fishy Client (spec §6v).
+        case "game_move_check": {
+          const picked = (args as { picked: string }).picked;
+          const g = installed.find((x) => x.app_name === (args as { appName: string }).appName);
+          return { target: `${picked}\\${g?.title ?? "Game"}`, same_drive: !picked.startsWith("D:"), size: 2 * GB };
+        }
+        case "game_move": {
+          const { appName, picked } = args as { appName: string; picked: string };
+          moveStopped = false;
+          return new Promise((resolve) => {
+            let done = 0;
+            const total = 2 * GB;
+            const tick = setInterval(() => {
+              done = Math.min(total, done + total / 12);
+              emit("move-progress", { app_name: appName, done, total });
+              if (moveStopped || done >= total) {
+                clearInterval(tick);
+                if (moveStopped) return resolve({ kind: "stopped" });
+                const g = installed.find((x) => x.app_name === appName);
+                if (g) g.install_path = `${picked}\\${g.title}`;
+                resolve({ kind: "moved", old_left: false });
+              }
+            }, 300);
+          });
+        }
+        case "game_move_stop":
+          moveStopped = true;
+          return null;
+        case "game_forget": {
+          const name = (args as { appName: string }).appName;
+          for (let i = installed.length - 1; i >= 0; i--) if (installed[i].app_name === name || installed[i].parent === name) installed.splice(i, 1);
+          return installed;
+        }
+        case "locate_add":
+          return { kind: "missing", files: 3, bytes: 0.4 * GB };
+        case "locate_repair":
+          return { items };
         case "piece_remove": {
           const name = (args as { appName: string }).appName;
           installed.splice(installed.findIndex((g) => g.app_name === name), 1);

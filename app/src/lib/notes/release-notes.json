@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.3",
+    "date": "2026-12-12",
+    "items": [
+      "Safety update: a library Fishy Client uses to read Epic's replies (serde_json) had three security warnings. It's updated to the fixed version.",
+      "Under the hood: newer versions of the tools used to build and test Fishy Client."
+    ]
+  },
+  {
     "version": "2.0.2",
     "date": "2026-11-26",
     "items": [

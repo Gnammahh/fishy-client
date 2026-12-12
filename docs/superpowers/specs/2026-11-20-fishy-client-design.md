@@ -1611,6 +1611,8 @@ Most of Fishy Client's memory is Microsoft's WebView2, which draws the window. "
 
 **Version 2.1.1, also:** Rocket League Sideswipe showed twice under Not on Windows: Epic lists it under two catalog items (its phone versions) with the same namespace, app name and title. The Library now shows one game per app name in a namespace, and for games not on Windows one per title. Found and fixed test-first.
 
+**Version 2.1.2 (released 2026-12-12): scrollbar under the title bar.** The user's screenshot showed the page scrollbar running up beside the title bar's buttons: the whole window scrolled and the fixed title bar (§6s) sat on top. The page now scrolls inside `.app-content` (`#app-scroll`, fixed below the title bar); the sidebar sticks to its top and the Library's back-to-grid spot (§6q) uses it. Checked in the preview (bar starts under the title bar, grid spot kept after a game's page, window itself never scrolls). The preview mock also answers `game_achievements`, so a game's page opens there.
+
 ### Still to check by hand (Move, Locate, Remove keeping files)
 - [ ] Move a small game to another folder on the same drive: instant, Play works from the new place
 - [ ] Move a small game to another drive: the progress bar runs, Play works, the old folder is gone

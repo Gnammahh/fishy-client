@@ -143,7 +143,7 @@ pub const PIECE_IN_EPIC: &str = "Epic's launcher also has this installed, so the
 
 /// Whether Epic's launcher lists this app (see [`PIECE_IN_EPIC`]).
 fn in_epic(app_name: &str) -> bool {
-    fishy_core::epic_import::epic_manifests_dir().is_some_and(|d| fishy_core::epic_import::epic_has(&d, app_name))
+    fishy_core::epic_import::EpicSource::find().has(app_name)
 }
 
 /// Why a piece can't be removed now, if it can't (spec §6u). Downloads refuse on their own.

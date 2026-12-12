@@ -52,6 +52,118 @@ pub fn epic_manifests_dir() -> Option<PathBuf> {
     Some(crate::epic::LAUNCHER_MANIFESTS_DIR.iter().fold(PathBuf::from(base), |p, part| p.join(part)))
 }
 
+/// Where Epic's launcher keeps its list of installs. The old launcher wrote one `.item` per
+/// install under `%PROGRAMDATA%`; the new one (eglv2, December 2026) keeps
+/// `%LOCALAPPDATA%\com.epicgames.eglv2\installations.jsonl`, with titles in its catalog cache.
+/// Both are read, so it works before and after Epic moves a PC to the new launcher.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EpicSource {
+    pub items_dir: Option<PathBuf>,
+    pub v2_list: Option<PathBuf>,
+    pub v2_catalog: Option<PathBuf>,
+}
+
+impl EpicSource {
+    /// Both launchers' places on this PC (they need not exist).
+    pub fn find() -> Self {
+        let v2 = std::env::var_os("LOCALAPPDATA").map(|b| PathBuf::from(b).join(crate::epic::LAUNCHER_V2_DIR));
+        EpicSource {
+            items_dir: epic_manifests_dir(),
+            v2_list: v2.as_ref().map(|d| d.join(crate::epic::LAUNCHER_V2_LIST)),
+            v2_catalog: v2.map(|d| crate::epic::LAUNCHER_V2_CATALOG.iter().fold(d, |p, part| p.join(part))),
+        }
+    }
+
+    /// Every fully installed game either launcher lists (see [`scan`]).
+    pub fn scan(&self) -> Vec<EpicItem> {
+        let mut items = self.items_dir.as_deref().map(read_items_dir).unwrap_or_default();
+        items.extend(self.v2_entries().into_iter().filter_map(|(e, parent)| e.to_item(parent, &self.v2_titles())));
+        finish(items)
+    }
+
+    /// Whether either launcher lists `app` at all, finished or not (spec §6u).
+    pub fn has(&self, app: &str) -> bool {
+        self.items_dir.as_deref().is_some_and(|d| epic_has(d, app)) || self.v2_entries().iter().any(|(e, _)| e.artifact_id == app)
+    }
+
+    /// The new launcher's installs still listed: each line replaces the one before it for the
+    /// same installation, and a `deleted` line removes it. With the parent's app name.
+    fn v2_entries(&self) -> Vec<(V2Entry, Option<String>)> {
+        let Some(text) = self.v2_list.as_deref().and_then(|p| std::fs::read_to_string(p).ok()) else { return Vec::new() };
+        let mut by_id: Vec<V2Entry> = Vec::new();
+        for line in text.trim_start_matches('\u{FEFF}').lines() {
+            let Ok(e) = serde_json::from_str::<V2Entry>(line) else { continue };
+            if e.installation_id.is_empty() {
+                continue; // the header line
+            }
+            by_id.retain(|x| x.installation_id != e.installation_id);
+            if !e.deleted {
+                by_id.push(e);
+            }
+        }
+        let parent_of = |e: &V2Entry| e.parent_installation_id.as_ref().and_then(|id| by_id.iter().find(|x| &x.installation_id == id)).map(|x| x.artifact_id.clone());
+        by_id.iter().map(|e| (e.clone(), parent_of(e))).collect()
+    }
+
+    /// Titles by catalog item id, from the new launcher's catalog cache (none if it's missing).
+    fn v2_titles(&self) -> std::collections::HashMap<String, String> {
+        let Some(bytes) = self.v2_catalog.as_deref().and_then(|p| std::fs::read(p).ok()) else { return Default::default() };
+        let bytes = bytes.strip_prefix("\u{FEFF}".as_bytes()).unwrap_or(&bytes);
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else { return Default::default() };
+        v["items"]
+            .as_object()
+            .map(|m| m.iter().filter_map(|(id, it)| it["item"]["title"].as_str().map(|t| (id.clone(), t.to_string()))).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// One line of the new launcher's `installations.jsonl`. Everything else in it is ignored.
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct V2Entry {
+    #[serde(default)]
+    installation_id: String,
+    #[serde(default)]
+    deleted: bool,
+    #[serde(default)]
+    complete: bool,
+    #[serde(default)]
+    dir: String,
+    #[serde(default)]
+    platform: String,
+    #[serde(default)]
+    namespace: String,
+    #[serde(default)]
+    item_id: String,
+    #[serde(default)]
+    artifact_id: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    parent_installation_id: Option<String>,
+}
+
+impl V2Entry {
+    /// A finished Windows install whose folder is there, as an item.
+    fn to_item(&self, parent: Option<String>, titles: &std::collections::HashMap<String, String>) -> Option<EpicItem> {
+        let install_path = PathBuf::from(&self.dir);
+        let windows = self.platform.is_empty() || self.platform.eq_ignore_ascii_case("windows");
+        if !self.complete || !windows || self.artifact_id.is_empty() || self.dir.is_empty() || !install_path.is_dir() {
+            return None;
+        }
+        Some(EpicItem {
+            app_name: self.artifact_id.clone(),
+            title: titles.get(&self.item_id).cloned().unwrap_or_else(|| self.artifact_id.clone()),
+            install_path,
+            installation_guid: self.installation_id.clone(),
+            version: self.version.clone(),
+            namespace: self.namespace.clone(),
+            catalog_item_id: self.item_id.clone(),
+            parent,
+        })
+    }
+}
+
 /// True when Epic's launcher lists `app` at all, finished or not (spec §6u). A piece it lists
 /// must not be removed by Fishy Client: the game reads Epic's list and looks for the piece's
 /// files ("Pak not found" in Fortnite).
@@ -66,8 +178,8 @@ pub fn epic_has(dir: &Path, app: &str) -> bool {
 
 /// Of `(piece, game)` pairs Fishy Client has recorded, the pieces Epic's launcher removed: it
 /// still lists the game but not the piece. Without Epic's launcher (no game listed), none.
-pub fn pieces_gone_from_epic<'a>(dir: &Path, pieces: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
-    pieces.into_iter().filter(|(piece, game)| epic_has(dir, game) && !epic_has(dir, piece)).map(|(piece, _)| piece.to_string()).collect()
+pub fn pieces_gone_from_epic<'a>(src: &EpicSource, pieces: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
+    pieces.into_iter().filter(|(piece, game)| src.has(game) && !src.has(piece)).map(|(piece, _)| piece.to_string()).collect()
 }
 
 fn read_item(path: &Path) -> Option<EpicItem> {
@@ -94,13 +206,22 @@ fn read_item(path: &Path) -> Option<EpicItem> {
 /// Every fully installed game in Epic's list (add-ons, unfinished installs and missing
 /// folders left out), sorted by title, one per app.
 pub fn scan(dir: &Path) -> Vec<EpicItem> {
+    finish(read_items_dir(dir))
+}
+
+/// The old launcher's `.item` files, as items (finished installs with a folder).
+fn read_items_dir(dir: &Path) -> Vec<EpicItem> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut items: Vec<EpicItem> = entries
+    entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("item")) && p.is_file())
         .filter_map(|p| read_item(&p))
-        .collect();
+        .collect()
+}
+
+/// Sorted by title, one per app, and add-ons only in their game's folder.
+fn finish(mut items: Vec<EpicItem>) -> Vec<EpicItem> {
     items.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.app_name.cmp(&b.app_name)));
     let mut seen = std::collections::HashSet::new();
     items.retain(|i| seen.insert(i.app_name.clone()));
@@ -201,6 +322,107 @@ pub fn save_repair(store: &InstallStore, job: &JobInfo, bytes: &[u8], check: &Fi
 mod tests {
     use super::*;
 
+    // ---- The new Epic launcher (eglv2, December 2026): installations.jsonl ----
+
+    /// A folder for one game, so its install counts (missing folders are skipped).
+    fn folder(root: &Path, name: &str) -> String {
+        let p = root.join(name);
+        std::fs::create_dir_all(&p).unwrap();
+        p.display().to_string()
+    }
+
+    /// The new launcher's files as found on the user's PC on 2026-12-12: a header line, one line
+    /// per install, later lines that mark installs deleted; titles from its catalog cache.
+    fn v2(root: &Path, extra: &[serde_json::Value]) -> EpicSource {
+        let fortnite = folder(root, "Fortnite");
+        let rl = folder(root, "rocketleague");
+        let mut lines = vec![
+            serde_json::json!({"version": 1, "writtenAt": "2026-12-10T21:17:40Z", "entries": 4}),
+            serde_json::json!({"installationId": "RL1", "complete": true, "dir": rl, "platform": "Windows", "namespace": "ns-rl", "itemId": "item-rl", "artifactId": "Sugar", "version": "++Prime+Update60", "launchExecutable": "Binaries/Win64/Launcher.exe"}),
+            serde_json::json!({"installationId": "FN1", "complete": true, "dir": fortnite, "platform": "Windows", "namespace": "fn", "itemId": "item-fn", "artifactId": "Fortnite", "version": "44.00"}),
+            serde_json::json!({"installationId": "LEGO1", "complete": true, "dir": fortnite, "platform": "Windows", "namespace": "fn", "itemId": "item-lego", "artifactId": "Lego", "version": "44.00", "parentInstallationId": "FN1"}),
+            serde_json::json!({"installationId": "HALF", "complete": false, "dir": folder(root, "Half"), "platform": "Windows", "namespace": "ns", "itemId": "item-half", "artifactId": "Half", "version": "1"}),
+        ];
+        lines.extend(extra.iter().cloned());
+        let list = root.join("installations.jsonl");
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&list, format!("\u{FEFF}{text}")).unwrap();
+        let catalog = root.join("catalog-cache.json");
+        let item = |title: &str| serde_json::json!({"item": {"title": title}});
+        std::fs::write(&catalog, serde_json::json!({"items": {"item-rl": item("Rocket League®"), "item-lego": item("LEGO® Fortnite Content")}}).to_string()).unwrap();
+        EpicSource { items_dir: None, v2_list: Some(list), v2_catalog: Some(catalog) }
+    }
+
+    #[test]
+    fn the_new_launchers_list_gives_the_same_items_as_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = v2(dir.path(), &[]);
+        let items = src.scan();
+        let rl = items.iter().find(|i| i.app_name == "Sugar").expect("Rocket League");
+        assert_eq!(rl.title, "Rocket League®", "title from the catalog cache");
+        assert_eq!(rl.installation_guid, "RL1", "the name of its .egstore file list");
+        assert_eq!((rl.namespace.as_str(), rl.catalog_item_id.as_str(), rl.version.as_str()), ("ns-rl", "item-rl", "++Prime+Update60"));
+        assert_eq!(rl.install_path, dir.path().join("rocketleague"));
+        assert_eq!(rl.parent, None);
+        let lego = items.iter().find(|i| i.app_name == "Lego").expect("its add-on piece");
+        assert_eq!(lego.parent.as_deref(), Some("Fortnite"), "the parent's installation id becomes its app name");
+        let fortnite = items.iter().find(|i| i.app_name == "Fortnite").unwrap();
+        assert_eq!(fortnite.title, "Fortnite", "no catalog title: the app name");
+        assert!(items.iter().all(|i| i.app_name != "Half"), "unfinished installs are left out");
+    }
+
+    #[test]
+    fn a_later_line_can_delete_an_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = v2(dir.path(), &[serde_json::json!({"installationId": "FN1", "deleted": true}), serde_json::json!({"installationId": "LEGO1", "deleted": true})]);
+        let names: Vec<String> = src.scan().into_iter().map(|i| i.app_name).collect();
+        assert_eq!(names, vec!["Sugar".to_string()]);
+        assert!(!src.has("Fortnite") && !src.has("Lego"));
+        assert!(src.has("Sugar"));
+    }
+
+    #[test]
+    fn has_counts_every_listed_install_even_an_unfinished_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = v2(dir.path(), &[]);
+        assert!(src.has("Lego") && src.has("Fortnite") && src.has("Half"));
+        assert!(!src.has("Stw"));
+    }
+
+    #[test]
+    fn pieces_the_new_launcher_removed_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = v2(dir.path(), &[serde_json::json!({"installationId": "LEGO1", "deleted": true})]);
+        assert_eq!(pieces_gone_from_epic(&src, [("Lego", "Fortnite"), ("Stw", "Fortnite")]), vec!["Lego".to_string(), "Stw".to_string()]);
+        let gone = v2(dir.path(), &[serde_json::json!({"installationId": "FN1", "deleted": true})]);
+        assert!(pieces_gone_from_epic(&gone, [("Lego", "Fortnite")]).is_empty(), "the game isn't listed: nothing is decided");
+    }
+
+    #[test]
+    fn a_broken_or_missing_list_counts_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("installations.jsonl");
+        std::fs::write(&list, "{ not json\n").unwrap();
+        let src = EpicSource { items_dir: None, v2_list: Some(list), v2_catalog: None };
+        assert!(src.scan().is_empty() && !src.has("Sugar"));
+        let none = EpicSource { items_dir: None, v2_list: Some(dir.path().join("nope.jsonl")), v2_catalog: None };
+        assert!(none.scan().is_empty());
+    }
+
+    #[test]
+    fn both_launchers_lists_are_read_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut src = v2(dir.path(), &[]);
+        let old = dir.path().join("Manifests");
+        std::fs::create_dir_all(&old).unwrap();
+        write_item(&old, "OLD1", &serde_json::json!({"AppName": "Tide", "DisplayName": "Tidepool", "InstallLocation": folder(dir.path(), "Tide"), "InstallationGuid": "OLD1", "CatalogNamespace": "ns", "CatalogItemId": "c"}));
+        src.items_dir = Some(old);
+        let names: Vec<String> = src.scan().into_iter().map(|i| i.app_name).collect();
+        assert!(names.contains(&"Tide".to_string()) && names.contains(&"Sugar".to_string()), "{names:?}");
+        assert!(src.has("Tide") && src.has("Sugar"));
+    }
+
+
     fn item_json(app: &str, title: &str, folder: &Path, guid: &str) -> serde_json::Value {
         serde_json::json!({
             "FormatVersion": 0,
@@ -248,10 +470,10 @@ mod tests {
         stw["MainGameAppName"] = "Fortnite".into();
         write_item(&dir, "G3", &stw);
         // Fishy has LEGO and Save the World; Epic's launcher only still has Save the World.
-        assert_eq!(pieces_gone_from_epic(&dir, [("Lego", "Fortnite"), ("Stw", "Fortnite")]), vec!["Lego".to_string()]);
+        assert_eq!(pieces_gone_from_epic(&EpicSource { items_dir: Some(dir.clone()), ..Default::default() }, [("Lego", "Fortnite"), ("Stw", "Fortnite")]), vec!["Lego".to_string()]);
         // Epic doesn't have the game itself: nothing is assumed gone (no Epic launcher, say).
-        assert!(pieces_gone_from_epic(&dir, [("Reef", "Other")]).is_empty());
-        assert!(pieces_gone_from_epic(&env.path().join("missing"), [("Lego", "Fortnite")]).is_empty());
+        assert!(pieces_gone_from_epic(&EpicSource { items_dir: Some(dir.clone()), ..Default::default() }, [("Reef", "Other")]).is_empty());
+        assert!(pieces_gone_from_epic(&EpicSource { items_dir: Some(env.path().join("missing")), ..Default::default() }, [("Lego", "Fortnite")]).is_empty());
     }
 
     struct Env {

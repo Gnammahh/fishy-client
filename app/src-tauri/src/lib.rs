@@ -541,10 +541,10 @@ fn installed_list(app: tauri::AppHandle, install: tauri::State<'_, AppInstall>) 
 /// Pieces removed in Epic's launcher (spec §6u) are forgotten here too, so the game's next update
 /// doesn't download them again. Busy (the game downloading)? Next time.
 fn forget_pieces_epic_removed(install: &AppInstall) {
-    let Some(dir) = fishy_core::epic_import::epic_manifests_dir() else { return };
+    let src = fishy_core::epic_import::EpicSource::find();
     let all = install.downloads.store.installed();
     let pairs = all.iter().filter_map(|g| Some((g.app_name.as_str(), g.parent.as_deref()?)));
-    for app in fishy_core::epic_import::pieces_gone_from_epic(&dir, pairs) {
+    for app in fishy_core::epic_import::pieces_gone_from_epic(&src, pairs) {
         if let Err(m) = install.downloads.forget_piece(&app) {
             warn!("couldn't forget a piece removed in Epic's launcher: {m}");
         }

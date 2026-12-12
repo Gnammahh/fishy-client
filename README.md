@@ -40,7 +40,7 @@ Uninstalling (Settings → Apps → Installed apps) removes the program but keep
 - **Remove from Fishy Client:** in the Manage box, under Uninstall. Fishy Client forgets the game but keeps its files; add it back any time with **Locate**.
 
 ### Games you already installed with Epic's launcher
-If Epic's launcher already installed some of your games, the Library shows "3 games installed by Epic's launcher can be added." Press **Add them**: each game's files are checked (a few seconds) and the game shows as Installed, with nothing downloaded. If some files are missing or damaged, press **Download them** to fetch only those.
+If Epic's launcher already installed some of your games, the Library shows "3 games installed by Epic's launcher can be added." This works with both Epic's old launcher and its new one (from December 2026). Press **Add them**: each game's files are checked (a few seconds) and the game shows as Installed, with nothing downloaded. If some files are missing or damaged, press **Download them** to fetch only those.
 
 - The game stays in Epic's folder, so both launchers see it. Uninstalling it in Fishy Client deletes its files, and Epic's launcher then shows it as broken. To stop using it in Fishy Client only, press **Remove from Fishy Client** in its Manage box instead: the files stay and Epic's launcher keeps it. Updating it in one launcher can make the other ask for an update or a repair.
 - A game you uninstall with Epic's launcher (or whose folder you delete) disappears from Fishy Client's installed games by itself the next time it starts. A game on a USB drive that's just unplugged stays.

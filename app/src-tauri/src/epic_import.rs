@@ -128,10 +128,10 @@ fn candidates(items: Vec<EpicItem>, games: &[Game], installed: &[InstalledGame],
 }
 
 fn current(library: &AppLibrary, install: &AppInstall) -> Vec<(EpicItem, Game)> {
-    let Some(dir) = epic::epic_manifests_dir() else { return Vec::new() };
     let games = library.cache.load().map(|c| c.games).unwrap_or_default();
     let downloads = &install.downloads;
-    candidates(epic::scan(&dir), &games, &downloads.store.installed(), |app| downloads.has_job(app))
+    // Both Epic launchers' lists (the new one since December 2026).
+    candidates(epic::EpicSource::find().scan(), &games, &downloads.store.installed(), |app| downloads.has_job(app))
 }
 
 fn find(app_name: &str, library: &AppLibrary, install: &AppInstall) -> Option<(EpicItem, Game)> {
@@ -195,7 +195,7 @@ struct Piece {
 
 /// The game first, then its pieces. A piece whose file list can't be had refuses the whole game.
 async fn pieces(app: &tauri::AppHandle, item: &EpicItem, game: &Game, auth: &AppAuth, install: &AppInstall, need_info: bool) -> Result<Vec<Piece>, (String, bool)> {
-    let all = epic::epic_manifests_dir().map(|d| epic::scan(&d)).unwrap_or_default();
+    let all = epic::EpicSource::find().scan();
     let list: Vec<(EpicItem, String)> =
         std::iter::once((item.clone(), game.title.clone())).chain(epic::pieces_of(&all, item).into_iter().map(|p| (p.clone(), p.title.clone()))).collect();
     let mut out = Vec::new();

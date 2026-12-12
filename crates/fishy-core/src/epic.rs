@@ -47,6 +47,11 @@ pub const STORE_PRODUCT_PAGE: &str = "https://store.epicgames.com/p/";
 
 /// Under `%ProgramData%`: one `.item` file per game Epic's launcher installed.
 pub const LAUNCHER_MANIFESTS_DIR: [&str; 4] = ["Epic", "EpicGamesLauncher", "Data", "Manifests"];
+/// The new launcher (eglv2, December 2026), under `%LOCALAPPDATA%`: its list of installs, one
+/// JSON line each, and its catalog cache (titles by catalog item id).
+pub const LAUNCHER_V2_DIR: &str = "com.epicgames.eglv2";
+pub const LAUNCHER_V2_LIST: &str = "installations.jsonl";
+pub const LAUNCHER_V2_CATALOG: [&str; 3] = ["cache", "prod", "catalog-cache.json"];
 /// Inside each game's folder: Epic's file list for that game.
 pub const EGSTORE_DIR: &str = ".egstore";
 

@@ -1566,6 +1566,8 @@ Most of Fishy Client's memory is Microsoft's WebView2, which draws the window. "
 
 **Version 2.0.2 (released 2026-11-26, PR #9):** Fortnite refused to start ("Pak not found") after Save the World and LEGO were removed with Fishy Client's Remove, because Epic's launcher still listed them (§6u, "Changed in 2.0.2"). Remove is now refused for pieces Epic lists, the Manage box points to Epic's launcher, and pieces removed there are forgotten (no files touched). Found and fixed test-first. **Tests now:** Rust 531, UI 292.
 
+**Version 2.0.3 (released 2026-12-12):** CI failed on every pull request since 2026-12-09: cargo audit found RUSTSEC-2026-0649, -0650 and -0659 in serde_json 1.0.154 (one: parsing untrusted input can overflow the stack); updated to 1.0.157. Also taken from Dependabot: vite 8.4, vitest 5.1.2, actions/setup-node 7.2.0, taiki-e/install-action 2.90.16. Left for later: both Tauri groups (the Rust one fails its build; the npm one would put @tauri-apps/api at 2.13 while the tauri crate has no 2.13 yet), and the major bumps (TypeScript 7, fs4 1.1, sha1 0.11, base64 0.23, minisign 0.10, the Svelte group). **Tests now:** Rust 521 (core 406 + app 110 + 5), UI 292.
+
 ### Still to check by hand (pre-Reddit hardening)
 - [x] Checked 2026-11-25 in `tauri dev` (same permission rules as the built app): the title bar's minimize, maximize/restore (button and double-click), close and dragging still work, and the restore icon changes when the window is maximized or snapped. A missing permission shows as a button that does nothing.
 - [x] Library and Store load, and events reach the page (checked 2026-11-25; one listen permission covers every event). Found and fixed: double-clicking the title bar needs `allow-internal-toggle-maximize`.

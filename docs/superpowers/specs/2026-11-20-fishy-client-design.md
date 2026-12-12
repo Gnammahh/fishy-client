@@ -1293,6 +1293,41 @@ Asked for by the user after the 1.9.4 Fortnite update: "why can't I cancel it wh
 - **Rust:** an update writes changed and new files only under `.fishy-update` until the end, then moves them and deletes removed files; stopping mid-way leaves every old file untouched; a resume keeps built-aside files; cancel deletes the folder and the job and keeps the installed version; an old in-place update with finished files refuses cancel; Cancel during the move finishes it; uninstall removes `.fishy-update`; the space needed counts all changed files. Remove piece: deletes the piece's own files and the game's files only that piece's parts chose, keeps shared files, narrows the game's parts and its waiting update, drops the piece's update; refusals.
 - **UI:** the ✕ shows on update lines with the update wording; the Extra content section, its confirmation and errors.
 
+## 6v. Move, Locate, and Remove keeping files (version 2.1.0, decided 2026-12-12)
+
+Asked for by the user after Fortnite, uninstalled with Epic's launcher, stayed "installed" in Fishy Client: "check how other launchers manage their installations … fix ours to the max", then "do what you think is best".
+
+### What other launchers do (researched 2026-12-12)
+- **Legendary** (Heroic uses it for Epic; README and `downloader/mp/manager.py` read): per-file resume file (`sha:filename`, like ours); changed files written to `<name>.tmp` and renamed over the old one, file by file (Fishy builds the whole update aside since 1.9.5, so it can be cancelled); chunk reuse from the old file (same as ours); `verify` / `install --repair` by hashes; `--repair-and-update`; **`move <app> <new base path>`** (with `--skip-move` to only change the record); **`import <app> <dir>`** for a folder already on disk, after a full check; **`uninstall --keep-files`**; `egl-sync` with Epic's launcher; a missing install folder is only noticed on `launch` or `list-installed --show-dirs`; `cleanup` for leftovers.
+- **Steam** (Steamworks docs read; the client help pages didn't load): ~1 MB chunks, only changed parts downloaded; large files rebuilt beside the old one, then committed; per-app state in `appmanifest_<id>.acf`. Commonly known but not confirmed in what was read: library folders on several drives, Storage Manager to move games between them, Verify integrity.
+- **Epic's launcher and GOG Galaxy**: their help sites refused automated reading. Commonly known: both verify and repair; GOG can roll back to an older version (Epic only offers its newest build, so Fishy can't).
+- **Playnite**: a library manager; installing is left to the real launchers.
+
+**Where Fishy Client stands:** resume, checked writes, chunk reuse, updates built aside with Cancel, the fastest download server, two downloads at once, optional parts, Verify + Download them, import from Epic's list, and (2.0.4) forgetting games deleted outside it are already as good as Legendary or better. Missing: **Move**, **Locate** a folder already on disk, and **Remove keeping files**. Not planned: rolling back versions (Epic offers only the newest), writing installs back into Epic's launcher (tried in §6h, doesn't work with today's launcher), preallocating files (space is checked before downloading), several library folders (the default folder plus a choice per install is enough).
+
+### Move (Manage box → Installation)
+- A **Move…** button next to Verify. It opens a folder picker; the game goes into `<picked folder>\<its folder name>`.
+- **Refused** with a message, before anything changes: the game runs ("Close the game first."); it or one of its pieces has a download ("Finish or cancel its download first."); it's being checked ("Wait for the file check to finish."); the new place already exists ("There's already a folder called *Name* there. Pick a different folder."); it's the same place or inside the game's own folder ("Pick a folder outside the game's folder."); the folder needs administrator rights (the Install box's message); not enough space on another drive (the Install box's "Not enough space on D:. Needs …, … free.").
+- **Same drive:** the folder is renamed, instantly. **Another drive:** every file in the game's folder is copied (anything the user keeps there, such as settings, goes along, as in Steam), with "Moving… 45%" and **Stop** in the Manage box. The records change only once everything is copied; then the old folder is deleted. Stop, or a failure, deletes the half copy and the game stays where it was. If the old folder can't be fully deleted afterwards, the game still counts as moved: "Moved. Some old files couldn't be deleted from *old folder*."
+- Its add-on pieces (same folder) move with it. Shortcuts are rewritten so their icon follows. Play waits while it moves ("Wait for the move to finish.").
+- **Shared with Epic's launcher:** the confirmation says "Epic's launcher won't find it in the new place." (Epic's records aren't changed, §6h.)
+
+### Locate (Install box of a game that isn't installed)
+- Under the folder choice: **"Already on this PC? Locate its folder"**. It opens a folder picker and checks that folder like an import (§6g): Epic's current file list for the game is fetched, the parts on disk are worked out (§6n), and every file's size is checked.
+- **All there:** the game is added as installed at once ("Found *Title*. It's in your Library."). **Some missing or different** (an older version, say): "*N* files are missing or different (*size*)." with **Download them**, which fetches only those (Cancel leaves the folder alone, as for imports).
+- **Refused:** the folder has none of the game's files ("This folder doesn't have *Title* in it."); another installed game uses that folder; the game is installed or downloading meanwhile.
+
+### Remove keeping files (Manage box → Installation)
+- A small **Remove from Fishy Client** under Uninstall. It asks: "Fishy Client forgets *Title*. Its files stay in *folder*; add it back any time with Locate." (shared with Epic: "Epic's launcher keeps it.").
+- It forgets the game, its pieces and their waiting downloads; the game's files stay (a paused update's `.fishy-update` folder is Fishy's own and goes). Refused while the game runs, downloads or is checked.
+
+### Logs
+- "move: renamed", "move: copied N files", "move: stopped", "locate: N files to download", "forgot *app* (files kept)"; never paths.
+
+### Tests
+- **Rust:** move on one drive (rename), copy path with progress and stop (a test copy function), records and pieces updated only after the copy, half copy deleted on stop or failure, refusals (exists, inside, running, download, space); locate: all there, some missing, none of the game's files, folder of another game; remove keeping files leaves every file and drops records and downloads; Play refused while moving.
+- **UI:** Move button, confirmation and progress with Stop; the Locate line, its outcomes and Download them; Remove from Fishy Client and its confirmation.
+
 ## 7. Error handling
 
 - Every error shown in the UI has **a plain-English message plus a next step**, for example "Couldn't reach Epic. Check your internet. [Retry]".

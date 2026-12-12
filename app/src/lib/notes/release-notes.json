@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.1.2",
+    "date": "2026-12-12",
+    "items": [
+      "The scrollbar on the right now starts under Fishy Client's title bar, instead of running up next to the minimize, maximize and close buttons."
+    ]
+  },
+  {
     "version": "2.1.1",
     "date": "2026-12-12",
     "items": [

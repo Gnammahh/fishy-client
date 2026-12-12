@@ -182,6 +182,16 @@ function devDownloads() {
         }
         case "running_list":
           return [];
+        // A game's page (spec §6q), preview only.
+        case "game_achievements":
+          return {
+            total: 2,
+            unlocked: 1,
+            items: [
+              { name: "first", title: "First Splash", description: "Start the game.", icon_url: null, unlocked: true, unlocked_at: "2026-12-01T18:00:00Z", hidden: false, rarity: 92.5 },
+              { name: "deep", title: "Deep Diver", description: "Reach the bottom.", icon_url: null, unlocked: false, unlocked_at: null, hidden: false, rarity: 12.1 },
+            ],
+          };
         // Manage box (spec §6t), preview only.
         case "game_options_set": {
           const a = args as { appName: string; autoUpdate: boolean | null; priority: boolean; launchArgs: string; launchArgsOn: boolean };

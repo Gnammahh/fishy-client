@@ -158,17 +158,19 @@
     if (openApp && $library.status === "ready" && !openGame) openApp = null;
   });
   let gridScroll = 0;
+  // The page scrolls inside the area under the title bar (routes/+layout.svelte), not the window.
+  const scrollArea = () => document.getElementById("app-scroll");
   function openPage(game: Game) {
-    gridScroll = window.scrollY;
+    gridScroll = scrollArea()?.scrollTop ?? 0;
     menuFor = null;
     openApp = game.app_name;
-    window.scrollTo?.(0, 0);
+    scrollArea()?.scrollTo?.(0, 0);
   }
   async function closePage() {
     openApp = null;
     menuFor = null;
     await tick();
-    window.scrollTo?.(0, gridScroll);
+    scrollArea()?.scrollTo?.(0, gridScroll);
   }
   /** Size and playtime, the same lines as the "⋯" menu (spec §6p). */
   const pageLines = (g: Game) =>

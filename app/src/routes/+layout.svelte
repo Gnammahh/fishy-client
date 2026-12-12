@@ -21,7 +21,7 @@
 <CrashBoundary>
   <OceanBackground />
   <TitleBar />
-  <div class="app-content">
+  <div class="app-content" id="app-scroll">
     {@render children()}
   </div>
 </CrashBoundary>
@@ -30,7 +30,10 @@
   .app-content {
     position: relative;
     z-index: 1;
-    /* below Fishy Client's own title bar (spec §6s) */
-    padding-top: var(--titlebar);
+    /* Below Fishy Client's own title bar (spec §6s). The page scrolls here, not the window,
+       so the scrollbar starts under the title bar instead of next to its buttons. */
+    position: fixed;
+    inset: var(--titlebar) 0 0 0;
+    overflow-y: auto;
   }
 </style>

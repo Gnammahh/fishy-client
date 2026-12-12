@@ -48,9 +48,9 @@
 
 <style>
   .side {
-    /* stays in view while the page scrolls */
+    /* stays in view while the page scrolls (the scroll area already starts under the title bar) */
     position: sticky;
-    top: var(--titlebar);
+    top: 0;
     align-self: start;
     height: calc(100vh - var(--titlebar));
     box-sizing: border-box;

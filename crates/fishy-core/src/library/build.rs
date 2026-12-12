@@ -145,6 +145,16 @@ pub fn build_library(items: &[LibraryItem], catalog: &HashMap<String, CatalogIte
     let twins: HashSet<(String, String)> =
         games.iter().filter(|g| g.installable).map(|g| (g.namespace.clone(), g.title.to_lowercase())).collect();
     games.retain(|g| g.installable || !twins.contains(&(g.namespace.clone(), g.title.to_lowercase())));
+    // One game Epic lists under several catalog items (Rocket League Sideswipe's phone versions)
+    // shows once: the same app name, or for games not on Windows the same title, in one namespace.
+    let mut shown = HashSet::new();
+    games.retain(|g| {
+        if g.app_name.is_empty() {
+            return true;
+        }
+        let key = if g.installable { g.app_name.clone() } else { g.title.to_lowercase() };
+        shown.insert((g.namespace.clone(), key))
+    });
     games.sort_by_key(|g| g.title.to_lowercase());
     games
 }
@@ -319,6 +329,24 @@ mod tests {
         let mut catalog = HashMap::new();
         catalog.insert("same".to_string(), info("Same Game", &[], &[], false));
         assert_eq!(build_library(&items, &catalog, None).len(), 1);
+    }
+
+    #[test]
+    fn one_game_listed_twice_by_epic_shows_once() {
+        // Like Rocket League Sideswipe: two catalog items (phone versions), same namespace,
+        // app name and title, neither on Windows.
+        let items = vec![
+            item("rlss", "android", Some("Sideswipe"), None),
+            item("rlss", "ios", Some("Sideswipe"), None),
+            item("other", "x", Some("Other"), None),
+        ];
+        let mut catalog = HashMap::new();
+        catalog.insert("android".to_string(), info("Rocket League Sideswipe", &[], &["games"], false));
+        catalog.insert("ios".to_string(), info("Rocket League Sideswipe", &[], &["games"], false));
+        catalog.insert("x".to_string(), info("Other Game", &[], &["games"], false));
+        let games = build_library(&items, &catalog, Some(&apps(&["Other"])));
+        let shown: Vec<(&str, bool)> = games.iter().map(|g| (g.title.as_str(), g.installable)).collect();
+        assert_eq!(shown, vec![("Other Game", true), ("Rocket League Sideswipe", false)]);
     }
 
     #[test]

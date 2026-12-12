@@ -17,6 +17,9 @@ use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
 /// Shown when Cancel or the queue's × is used on an update (spec §6e).
+/// Removing or moving a game while it or one of its pieces downloads (spec §6v).
+pub const GAME_BUSY: &str = "Finish or cancel its download first.";
+
 /// Removing a piece while its game downloads (spec §6u).
 pub const PIECE_BUSY: &str = "Pause the game's downloads first, then remove it.";
 
@@ -539,6 +542,20 @@ impl Downloads {
             }
         }
         Ok(removed)
+    }
+
+    /// Remove from Fishy Client (spec §6v): forgets the game, its pieces and their waiting
+    /// downloads, keeping the game's files. Refused while one of them downloads.
+    pub fn forget_game(&self, app_name: &str) -> Result<(), String> {
+        let mut inner = self.lock();
+        let of_game = |j: &Job| j.info.app_name == app_name || j.info.parent.as_deref() == Some(app_name);
+        if inner.wiping || inner.jobs.iter().any(|j| of_game(j) && matches!(j.state, JobState::Downloading | JobState::Removing)) {
+            return Err(GAME_BUSY.to_string());
+        }
+        fishy_core::install::uninstall::forget_game(&self.store, app_name).map_err(|e| e.user_message())?;
+        inner.jobs.retain(|j| !of_game(j));
+        tracing::info!("forgot {app_name} (files kept)");
+        Ok(())
     }
 
     /// Forgets the games uninstalled or deleted outside Fishy Client (their folder is gone), with
@@ -1106,6 +1123,23 @@ mod tests {
         std::fs::remove_dir_all(dir.path().join("Fortnite")).unwrap();
         d.lock().jobs[0].state = JobState::Downloading;
         assert!(d.forget_gone_games().is_empty());
+        assert_eq!(d.store.installed().len(), 2);
+    }
+
+    #[test]
+    fn removing_a_game_from_fishy_keeps_its_files_and_drops_its_waiting_updates() {
+        let (dir, d) = fortnite_with_lego();
+        d.forget_game("Fortnite").unwrap();
+        assert!(dir.path().join("Fortnite").join("juno.pak").is_file(), "files stay");
+        assert!(d.lock().jobs.is_empty());
+        assert!(d.store.installed().is_empty());
+    }
+
+    #[test]
+    fn a_game_isnt_removed_from_fishy_while_it_downloads() {
+        let (_dir, d) = fortnite_with_lego();
+        d.lock().jobs[1].state = JobState::Downloading; // its piece's update runs
+        assert_eq!(d.forget_game("Fortnite").unwrap_err(), GAME_BUSY);
         assert_eq!(d.store.installed().len(), 2);
     }
 

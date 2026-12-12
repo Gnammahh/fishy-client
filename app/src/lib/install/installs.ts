@@ -329,6 +329,17 @@ export async function piecesInEpic(appName: string): Promise<string[]> {
 }
 
 /** Extra content → Remove (spec §6u): deletes an add-on piece. Returns an error message, or null. */
+/** Remove from Fishy Client (spec §6v): forgets the game, keeping its files. Error, or null. */
+export async function forgetGame(appName: string): Promise<string | null> {
+  try {
+    const list = await invoke<InstalledGame[]>("game_forget", { appName });
+    if (Array.isArray(list)) installed.set(list);
+    return null;
+  } catch (e) {
+    return message(e);
+  }
+}
+
 export async function removePiece(appName: string): Promise<string | null> {
   try {
     const list = await invoke<InstalledGame[]>("piece_remove", { appName });

@@ -12,6 +12,7 @@
     openGameFolder,
     piecesInEpic,
     removePiece,
+    forgetGame,
     removeShortcut,
     setGameOptions,
     verifying,
@@ -120,6 +121,20 @@
   // Extra content (spec §6u): the game's add-on pieces, such as Fortnite's LEGO content.
   const pieces = $derived($installedStore.filter((g) => g.parent === game.app_name));
   let askRemove = $state<InstalledGame | null>(null);
+
+  // Remove from Fishy Client, keeping the files (spec §6v).
+  let askForget = $state(false);
+  let forgetBusy = $state(false);
+  let forgetError = $state<string | null>(null);
+  async function confirmForget() {
+    if (forgetBusy) return;
+    forgetBusy = true;
+    forgetError = await forgetGame(game.app_name);
+    forgetBusy = false;
+    if (forgetError) return;
+    askForget = false;
+    onclose();
+  }
   // Pieces Epic's launcher still lists: removing them here would break the game, so the box
   // points to Epic's launcher instead (found with Fortnite: "Pak not found").
   let inEpic = $state<string[]>([]);
@@ -288,6 +303,26 @@
       {:else if result?.kind === "error"}
         <p class="error" role="alert">{result.message}</p>
       {/if}
+      <button
+        class="text-btn"
+        disabled={running || forgetBusy}
+        title={running ? "Close the game first." : undefined}
+        onclick={() => {
+          forgetError = null;
+          askForget = true;
+        }}>Remove from Fishy Client</button
+      >
+      {#if askForget}
+        <div class="ask">
+          <span
+            >Fishy Client forgets {game.title}. Its files stay in {rec.install_path}; add it back any time with Locate.{#if sharedWithEpic}
+              Epic's launcher keeps it.{/if}</span
+          >
+          <PixelButton variant="ghost" disabled={forgetBusy} onclick={() => (askForget = false)}>Keep it</PixelButton>
+          <PixelButton disabled={forgetBusy} onclick={confirmForget}>Forget it</PixelButton>
+        </div>
+      {/if}
+      {#if forgetError}<p class="error" role="alert">{forgetError}</p>{/if}
       {#if verifyError}<p class="error" role="alert">{verifyError}</p>{/if}
       {#if folderError}<p class="error" role="alert">{folderError}</p>{/if}
       {#if formatPlaytime(rec.playtime_secs)}<p class="hint">{formatPlaytime(rec.playtime_secs)}</p>{/if}
@@ -547,5 +582,24 @@
     margin: 0;
     color: var(--error);
     font-size: 13px;
+  }
+  /* A quiet action, below the main buttons (spec §6v). */
+  .text-btn {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 0.85em;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .text-btn:hover:not(:disabled) {
+    color: var(--aqua);
+  }
+  .text-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 </style>

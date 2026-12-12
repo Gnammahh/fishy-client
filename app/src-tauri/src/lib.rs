@@ -712,6 +712,7 @@ pub fn run() {
             verify::game_options_set,
             verify::verify_start,
             verify::piece_remove,
+            verify::game_forget,
             verify::pieces_in_epic,
             verify::verify_stop,
             verify::verify_repair,

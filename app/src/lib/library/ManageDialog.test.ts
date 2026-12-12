@@ -286,3 +286,36 @@ describe("Extra content (spec §6u)", () => {
     expect((screen.getByRole("button", { name: "Remove LEGO® Fortnite Content" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("Remove from Fishy Client, keeping files (spec §6v)", () => {
+  it("asks_then_forgets_the_game_and_closes", async () => {
+    const calls = mock({ game_forget: () => [] });
+    const { onclose } = show();
+    await fireEvent.click(screen.getByRole("button", { name: "Remove from Fishy Client" }));
+    expect(screen.getByText("Fishy Client forgets Sol Cesto. Its files stay in C:\\Games\\Sol Cesto; add it back any time with Locate.")).toBeTruthy();
+    expect(calls.map(([c]) => c)).not.toContain("game_forget");
+    await fireEvent.click(screen.getByRole("button", { name: "Forget it" }));
+    await waitFor(() => expect(calls).toContainEqual(["game_forget", { appName: "SolCesto" }]));
+    await waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+
+  it("says_epic_keeps_a_shared_game_and_shows_a_refusal", async () => {
+    mock({
+      game_forget: () => {
+        throw "Finish or cancel its download first.";
+      },
+    });
+    const { onclose } = show({ sharedWithEpic: true });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove from Fishy Client" }));
+    expect(screen.getByText(/Epic's launcher keeps it\./)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Forget it" }));
+    expect(await screen.findByText("Finish or cancel its download first.")).toBeTruthy();
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("is_disabled_while_the_game_runs", () => {
+    mock();
+    show({ running: true });
+    expect((screen.getByRole("button", { name: "Remove from Fishy Client" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

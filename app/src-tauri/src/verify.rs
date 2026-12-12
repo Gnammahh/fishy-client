@@ -190,6 +190,27 @@ pub async fn piece_remove(
     Ok(install.downloads.store.installed())
 }
 
+/// Remove from Fishy Client (spec §6v): forgets the game and its pieces, keeping their files.
+/// Returns the installed games afterwards.
+#[tauri::command]
+pub fn game_forget(
+    app: tauri::AppHandle,
+    app_name: String,
+    install: tauri::State<'_, AppInstall>,
+    running: tauri::State<'_, crate::running::AppRunning>,
+    verify: tauri::State<'_, Arc<AppVerify>>,
+) -> Result<Vec<InstalledGame>, String> {
+    let checked = verify.lock_current().as_ref().is_some_and(|(a, _)| *a == app_name);
+    if let Some(r) = piece_refusal(running.contains(&app_name), checked || install.checking.is_busy(&app_name), false) {
+        return Err(r.into());
+    }
+    let result = install.downloads.forget_game(&app_name);
+    let _ = app.emit("downloads-changed", install.downloads.view());
+    let _ = app.emit("installed-changed", ());
+    result?;
+    Ok(install.downloads.store.installed())
+}
+
 /// Starts checking a game's files in the background; progress comes as events.
 #[tauri::command]
 pub fn verify_start(

@@ -51,14 +51,22 @@ pub fn games_gone(installed: &[InstalledGame], exists: impl Fn(&Path) -> bool) -
         .collect()
 }
 
-/// Forgets a game that's gone (see [`games_gone`]): its record, its pieces' records and their
-/// saved downloads. No game file is touched (there are none left).
+/// Forgets a game that's gone (see [`games_gone`]); see [`forget_game`].
 pub fn forget_gone_game(store: &InstallStore, app: &str) -> Result<(), InstallError> {
+    forget_game(store, app)
+}
+
+/// Remove from Fishy Client (spec §6v): forgets the game, its pieces and their saved downloads,
+/// keeping every game file. Only a paused update's side folder goes: it's Fishy Client's own.
+pub fn forget_game(store: &InstallStore, app: &str) -> Result<(), InstallError> {
     let all = store.installed();
     let game = all.iter().find(|g| g.app_name == app && g.parent.is_none()).ok_or(InstallError::NotInstalled)?;
     let io = |e: std::io::Error| InstallError::Io { folder: game.install_path.display().to_string(), detail: e.to_string() };
-    let pieces = all.iter().filter(|g| g.parent.as_deref() == Some(app)).map(|g| g.app_name.as_str());
-    for name in pieces.chain(std::iter::once(app)) {
+    let names: Vec<&str> = all.iter().filter(|g| g.parent.as_deref() == Some(app)).map(|g| g.app_name.as_str()).chain(std::iter::once(app)).collect();
+    if !names.iter().all(|n| delete_aside(&game.install_path, n)) {
+        return Err(InstallError::InUse);
+    }
+    for name in names {
         store.remove_job(name).map_err(io)?;
         store.forget_installed(name).map_err(io)?;
     }
@@ -249,6 +257,27 @@ mod tests {
         assert!(!left.contains(&"Tide".to_string()) && !left.contains(&"TidePiece".to_string()), "{left:?}");
         assert!(e.store.pending_jobs().iter().all(|j| j.app_name != "Tide"), "its waiting update goes");
         assert!(e.store.installed_manifest("Tide").is_err());
+    }
+
+    #[test]
+    fn forgetting_a_game_keeps_every_file_but_drops_fishys_side_folder() {
+        let e = installed();
+        e.store.finish_install(&e.job, &sample()).unwrap();
+        let mut update = e.job.clone();
+        update.update_from = Some("1".into());
+        e.store.save_job(&update, &build_binary(&sample(), true)).unwrap();
+        let aside = aside_dir(&root(&e), "Tide");
+        std::fs::create_dir_all(&aside).unwrap();
+        std::fs::write(aside.join("half.pak"), b"x").unwrap();
+
+        forget_game(&e.store, "Tide").unwrap();
+        for f in &sample().files {
+            assert!(crate::install::store::file_path(&root(&e), &f.filename).unwrap().is_file(), "{} kept", f.filename);
+        }
+        assert!(!root(&e).join(ASIDE).exists(), "Fishy's half-built update goes");
+        assert!(e.store.installed().is_empty());
+        assert!(e.store.pending_jobs().is_empty());
+        assert_eq!(forget_game(&e.store, "Tide"), Err(InstallError::NotInstalled));
     }
 
     #[test]

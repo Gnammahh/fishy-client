@@ -5,7 +5,7 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import {
   downloads, installed, running, initInstalls, statusFor, uninstall, formatPlaytime, resetInstalls, wantsAutoUpdate, setGameOptions,
-  createShortcut, removeShortcut, startNow, verifying, playRequest, type DownloadItem, type InstalledGame,
+  createShortcut, removeShortcut, startNow, verifying, playRequest, moveProgress, type DownloadItem, type InstalledGame,
 } from "./installs";
 
 const item = (app_name: string, state: DownloadItem["state"]): DownloadItem => ({
@@ -173,6 +173,19 @@ describe("Manage box helpers", () => {
     verifying.set({ app: "A", done: 1, total: 9 });
     await emit("download-finished", "A");
     expect(get(verifying)).toEqual({ app: "A", done: 1, total: 9 });
+    stop();
+  });
+
+  it("move progress events fill the move store", async () => {
+    mockIPC(
+      (cmd) => {
+        if (cmd === "installed_list") return [];
+      },
+      { shouldMockEvents: true },
+    );
+    const stop = await initInstalls();
+    await emit("move-progress", { app_name: "A", done: 5, total: 10 });
+    expect(get(moveProgress)).toEqual({ app: "A", done: 5, total: 10 });
     stop();
   });
 

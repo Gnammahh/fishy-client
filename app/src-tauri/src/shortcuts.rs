@@ -107,6 +107,21 @@ fn make(install: &AppInstall, app_name: &str, place: Place) -> Result<InstalledG
     installed_record(install, app_name)
 }
 
+/// After a move (spec §6v): the game's shortcuts are written again so their icon follows the
+/// game's new folder. Only links that still start this game through Fishy Client.
+pub fn refresh(install: &AppInstall, app_name: &str) {
+    let Ok(rec) = installed_record(install, app_name) else { return };
+    let Ok(fishy) = std::env::current_exe() else { return };
+    let exe = rec.executable.trim().trim_start_matches(['/', '\\']);
+    let icon = file_path(&rec.install_path, exe).ok().filter(|p| p.is_file()).unwrap_or_else(|| fishy.clone());
+    let workdir = fishy.parent().map(Path::to_path_buf).unwrap_or_default();
+    for p in &rec.options.shortcuts {
+        if win::read_lnk(p).is_some_and(|(target, args)| link_is_ours(&target, &args, &fishy, app_name)) {
+            let _ = win::write_lnk(p, &fishy, &play_args(app_name), &icon, &workdir);
+        }
+    }
+}
+
 /// Removes the game's shortcuts (Remove in the Manage box, and Uninstall).
 pub fn remove_for(install: &AppInstall, app_name: &str) {
     let Ok(rec) = installed_record(install, app_name) else { return };

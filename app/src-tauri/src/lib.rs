@@ -11,6 +11,7 @@ mod shortcuts;
 mod store_window;
 mod updates;
 mod verify;
+mod moving;
 
 use fishy_core::auth::{parse_auth_code, AuthManager, AuthState, EpicClient, KeyringStore};
 use downloads::{Downloads, DownloadsView};
@@ -669,6 +670,7 @@ pub fn run() {
             let forget = verify.clone();
             app.state::<AppInstall>().downloads.when_finished(move |name| forget.forget(name));
             app.manage(verify);
+            app.manage(moving::AppMove::default());
             app.manage(store_window::AppStore::new());
             let settings = updates::AppSettings { store: fishy_core::settings::SettingsStore::default_location() };
             // The saved speed limit applies from the first download, not only after a change.
@@ -713,6 +715,9 @@ pub fn run() {
             verify::verify_start,
             verify::piece_remove,
             verify::game_forget,
+            moving::game_move_check,
+            moving::game_move,
+            moving::game_move_stop,
             verify::pieces_in_epic,
             verify::verify_stop,
             verify::verify_repair,

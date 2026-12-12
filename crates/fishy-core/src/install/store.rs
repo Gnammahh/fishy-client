@@ -328,6 +328,16 @@ impl InstallStore {
         self.save_installed(&games)
     }
 
+    /// A moved game (spec §6v): the game and its add-on pieces get the new folder.
+    pub fn set_install_path(&self, app: &str, path: &Path) -> io::Result<()> {
+        let _lock = installed_lock();
+        let mut games = self.installed();
+        for g in games.iter_mut().filter(|g| g.app_name == app || g.parent.as_deref() == Some(app)) {
+            g.install_path = path.to_path_buf();
+        }
+        self.save_installed(&games)
+    }
+
     /// The game's chosen parts (spec §6n), after a piece was removed (§6u).
     pub fn set_parts(&self, app: &str, parts: Option<Vec<String>>) -> io::Result<()> {
         let _lock = installed_lock();
@@ -367,6 +377,33 @@ mod tests {
             parts: None,
             parent: None,
         }
+    }
+
+    #[test]
+    fn a_moved_game_and_its_pieces_get_the_new_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = InstallStore::at(dir.path().join("data"));
+        let old = dir.path().join("C").join("Kelp");
+        let j = job(&old);
+        store.save_job(&j, &build_binary(&sample(), true)).unwrap();
+        store.finish_install(&j, &sample()).unwrap();
+        let mut piece = job(&old);
+        piece.app_name = "TidePiece".into();
+        piece.parent = Some("Tide".into());
+        store.save_job(&piece, &build_binary(&sample(), true)).unwrap();
+        store.finish_install(&piece, &sample()).unwrap();
+        let mut other = job(&dir.path().join("Other"));
+        other.app_name = "Other".into();
+        store.save_job(&other, &build_binary(&sample(), true)).unwrap();
+        store.finish_install(&other, &sample()).unwrap();
+
+        let new = dir.path().join("D").join("Kelp");
+        store.set_install_path("Tide", &new).unwrap();
+        let all = store.installed();
+        let path = |a: &str| all.iter().find(|g| g.app_name == a).unwrap().install_path.clone();
+        assert_eq!(path("Tide"), new);
+        assert_eq!(path("TidePiece"), new, "its piece lives in the same folder");
+        assert_eq!(path("Other"), dir.path().join("Other"));
     }
 
     #[test]

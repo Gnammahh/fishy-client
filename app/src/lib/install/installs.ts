@@ -78,6 +78,8 @@ export const installed = writable<InstalledGame[]>([]);
 export const running = writable<string[]>([]);
 /** The running or last finished Verify (spec §6t). */
 export const verifying = writable<VerifyState | null>(null);
+/** The game being moved and how far it got (spec §6v). */
+export const moveProgress = writable<{ app: string; done: number; total: number } | null>(null);
 /** A game a desktop shortcut asked to play (spec §6t); the Library plays it and clears this. */
 export const playRequest = writable<string | null>(null);
 
@@ -87,6 +89,7 @@ export function resetInstalls() {
   installed.set([]);
   running.set([]);
   verifying.set(null);
+  moveProgress.set(null);
   playRequest.set(null);
 }
 
@@ -131,6 +134,10 @@ export async function initInstalls(): Promise<() => void> {
     const v = p as { app_name: string; done: number; total: number };
     verifying.set({ app: v.app_name, done: v.done, total: v.total });
   });
+  const stopMove = await safeListen("move-progress", (p) => {
+    const v = p as { app_name: string; done: number; total: number };
+    moveProgress.set({ app: v.app_name, done: v.done, total: v.total });
+  });
   // An update or repair of the game finished: its last Verify result is old now.
   const stopFinished = await safeListen("download-finished", (p) => {
     verifying.update((v) => (v && v.app === p && "result" in v ? null : v));
@@ -161,6 +168,7 @@ export async function initInstalls(): Promise<() => void> {
     stopProgress();
     stopDone();
     stopFinished();
+    stopMove();
     stopPlay();
   };
 }
@@ -329,6 +337,34 @@ export async function piecesInEpic(appName: string): Promise<string[]> {
 }
 
 /** Extra content → Remove (spec §6u): deletes an add-on piece. Returns an error message, or null. */
+/** Move (spec §6v): where the game would go, from app/src-tauri moving.rs. */
+export type MoveAsk = { target: string; same_drive: boolean; size: number };
+export type MoveOutcome = { kind: "moved"; old_left: boolean } | { kind: "stopped" } | { kind: "error"; message: string };
+
+/** Checks a picked folder for Move: where the game would go, or an error message. */
+export async function moveCheck(appName: string, picked: string): Promise<MoveAsk | string> {
+  try {
+    return await invoke<MoveAsk>("game_move_check", { appName, picked });
+  } catch (e) {
+    return message(e);
+  }
+}
+
+/** Moves the game; progress arrives in `moveProgress`. */
+export async function moveGame(appName: string, picked: string): Promise<MoveOutcome> {
+  try {
+    const r = await invoke<MoveOutcome>("game_move", { appName, picked });
+    await refreshInstalled();
+    return r;
+  } catch (e) {
+    return { kind: "error", message: message(e) };
+  } finally {
+    moveProgress.set(null);
+  }
+}
+
+export const moveStop = (appName: string) => invoke("game_move_stop", { appName }).catch(() => {});
+
 /** Remove from Fishy Client (spec §6v): forgets the game, keeping its files. Error, or null. */
 export async function forgetGame(appName: string): Promise<string | null> {
   try {

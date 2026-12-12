@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import ManageDialog from "./ManageDialog.svelte";
-import { installed, resetInstalls, verifying, type GameOptions, type InstalledGame } from "$lib/install/installs";
+import { installed, moveProgress, resetInstalls, verifying, type GameOptions, type InstalledGame } from "$lib/install/installs";
 import { settings, resetSettings, DEFAULT_SETTINGS } from "$lib/settings/settings";
 import type { Game } from "./library";
 
@@ -307,7 +307,7 @@ describe("Remove from Fishy Client, keeping files (spec §6v)", () => {
     });
     const { onclose } = show({ sharedWithEpic: true });
     await fireEvent.click(screen.getByRole("button", { name: "Remove from Fishy Client" }));
-    expect(screen.getByText(/Epic's launcher keeps it\./)).toBeTruthy();
+    expect(screen.getByText("Fishy Client forgets Sol Cesto. Its files stay in C:\\Games\\Sol Cesto; add it back any time with Locate. Epic's launcher keeps it.")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Forget it" }));
     expect(await screen.findByText("Finish or cancel its download first.")).toBeTruthy();
     expect(onclose).not.toHaveBeenCalled();
@@ -317,5 +317,61 @@ describe("Remove from Fishy Client, keeping files (spec §6v)", () => {
     mock();
     show({ running: true });
     expect((screen.getByRole("button", { name: "Remove from Fishy Client" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("Move (spec §6v)", () => {
+  const GB = 1024 ** 3;
+  const check = (o: Record<string, unknown> = {}) => ({ target: "D:\\Games\\Sol Cesto", same_drive: false, size: 2 * GB, ...o });
+
+  it("asks_where_then_confirms_then_moves", async () => {
+    const calls = mock({ pick_folder: () => "D:\\Games", game_move_check: () => check(), game_move: () => ({ kind: "moved", old_left: false }) });
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+    expect(await screen.findByText("Move Sol Cesto to D:\\Games\\Sol Cesto? It copies 2.0 GB, which can take a while.")).toBeTruthy();
+    expect(calls.map(([c]) => c)).not.toContain("game_move");
+    await fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(calls).toContainEqual(["game_move", { appName: "SolCesto", picked: "D:\\Games" }]));
+    expect(await screen.findByText("Moved.")).toBeTruthy();
+  });
+
+  it("on_one_drive_it_says_nothing_about_copying_and_a_shared_game_warns_about_epic", async () => {
+    mock({ pick_folder: () => "C:\\Other", game_move_check: () => check({ target: "C:\\Other\\Sol Cesto", same_drive: true }) });
+    show({ sharedWithEpic: true });
+    await fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+    expect(await screen.findByText("Move Sol Cesto to C:\\Other\\Sol Cesto? Epic's launcher won't find it in the new place.")).toBeTruthy();
+  });
+
+  it("a_refused_folder_says_why", async () => {
+    mock({
+      pick_folder: () => "D:\\Games",
+      game_move_check: () => {
+        throw "There's already a folder called Sol Cesto there. Pick a different folder.";
+      },
+    });
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+    expect(await screen.findByText("There's already a folder called Sol Cesto there. Pick a different folder.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
+  });
+
+  it("shows_progress_and_stop_while_moving", async () => {
+    let finish: (v: unknown) => void = () => {};
+    const calls = mock({ pick_folder: () => "D:\\Games", game_move_check: () => check(), game_move: () => new Promise((r) => (finish = r)) });
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: "Move…" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Move" }));
+    moveProgress.set({ app: "SolCesto", done: GB, total: 2 * GB });
+    expect(await screen.findByText("Moving… 50%")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(calls).toContainEqual(["game_move_stop", { appName: "SolCesto" }]);
+    finish({ kind: "stopped" });
+    expect(await screen.findByText("Move stopped. Sol Cesto stays where it was.")).toBeTruthy();
+  });
+
+  it("is_disabled_while_the_game_runs", () => {
+    mock();
+    show({ running: true });
+    expect((screen.getByRole("button", { name: "Move…" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

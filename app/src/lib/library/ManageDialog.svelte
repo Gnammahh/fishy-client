@@ -13,6 +13,12 @@
     piecesInEpic,
     removePiece,
     forgetGame,
+    moveCheck,
+    moveGame,
+    moveProgress,
+    moveStop,
+    pickFolder,
+    type MoveAsk,
     removeShortcut,
     setGameOptions,
     verifying,
@@ -121,6 +127,38 @@
   // Extra content (spec §6u): the game's add-on pieces, such as Fortnite's LEGO content.
   const pieces = $derived($installedStore.filter((g) => g.parent === game.app_name));
   let askRemove = $state<InstalledGame | null>(null);
+
+  // Move (spec §6v): pick a folder, confirm, then progress with Stop.
+  let movePicked = $state<string | null>(null);
+  let askMove = $state<MoveAsk | null>(null);
+  let moving = $state(false);
+  let moveNote = $state<string | null>(null);
+  let moveError = $state<string | null>(null);
+  const movePercent = $derived($moveProgress && $moveProgress.app === game.app_name && $moveProgress.total > 0 ? Math.floor((100 * $moveProgress.done) / $moveProgress.total) : 0);
+
+  async function chooseMove() {
+    moveNote = moveError = null;
+    askMove = null;
+    const picked = await pickFolder().catch(() => null);
+    if (!picked) return;
+    const r = await moveCheck(game.app_name, picked);
+    if (typeof r === "string") moveError = r;
+    else {
+      movePicked = picked;
+      askMove = r;
+    }
+  }
+
+  async function confirmMove() {
+    if (!movePicked || moving) return;
+    askMove = null;
+    moving = true;
+    const r = await moveGame(game.app_name, movePicked);
+    moving = false;
+    if (r.kind === "moved") moveNote = r.old_left ? "Moved. Some old files couldn't be deleted from the old folder." : "Moved.";
+    else if (r.kind === "stopped") moveNote = `Move stopped. ${game.title} stays where it was.`;
+    else moveError = r.message;
+  }
 
   // Remove from Fishy Client, keeping the files (spec §6v).
   let askForget = $state(false);
@@ -282,6 +320,7 @@
           {#if !checking}
             <PixelButton variant="ghost" disabled={!!verifyReason} title={verifyReason ?? undefined} onclick={verify}>Verify</PixelButton>
           {/if}
+          <PixelButton variant="ghost" disabled={running || moving} title={running ? "Close the game first." : undefined} onclick={chooseMove}>Move…</PixelButton>
           <PixelButton variant="danger" disabled={running} title={running ? "Close the game first." : undefined} onclick={onuninstall}
             >Uninstall</PixelButton
           >
@@ -303,6 +342,24 @@
       {:else if result?.kind === "error"}
         <p class="error" role="alert">{result.message}</p>
       {/if}
+      {#if askMove}
+        <div class="ask">
+          <span
+            >Move {game.title} to {askMove.target}?{#if !askMove.same_drive}{" "}It copies {formatBytes(askMove.size)}, which can take a while.{/if}{#if sharedWithEpic}{" "}Epic's launcher won't find it in the new place.{/if}</span
+          >
+          <PixelButton variant="ghost" onclick={() => (askMove = null)}>Cancel</PixelButton>
+          <PixelButton onclick={confirmMove}>Move</PixelButton>
+        </div>
+      {/if}
+      {#if moving}
+        <div class="check" role="status">
+          <span>Moving… {movePercent}%</span>
+          <span class="bar"><span style="width: {movePercent}%"></span></span>
+          <PixelButton variant="ghost" onclick={() => moveStop(game.app_name)}>Stop</PixelButton>
+        </div>
+      {/if}
+      {#if moveNote}<p class="ok" role="status">{moveNote}</p>{/if}
+      {#if moveError}<p class="error" role="alert">{moveError}</p>{/if}
       <button
         class="text-btn"
         disabled={running || forgetBusy}
@@ -315,8 +372,7 @@
       {#if askForget}
         <div class="ask">
           <span
-            >Fishy Client forgets {game.title}. Its files stay in {rec.install_path}; add it back any time with Locate.{#if sharedWithEpic}
-              Epic's launcher keeps it.{/if}</span
+            >Fishy Client forgets {game.title}. Its files stay in {rec.install_path}; add it back any time with Locate.{#if sharedWithEpic}{" "}Epic's launcher keeps it.{/if}</span
           >
           <PixelButton variant="ghost" disabled={forgetBusy} onclick={() => (askForget = false)}>Keep it</PixelButton>
           <PixelButton disabled={forgetBusy} onclick={confirmForget}>Forget it</PixelButton>

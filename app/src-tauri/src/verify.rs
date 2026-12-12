@@ -32,6 +32,11 @@ impl AppVerify {
     }
 
     /// Stops a running check of this game (Uninstall, Stop).
+    /// A check of this game is running.
+    pub fn is_checking(&self, app_name: &str) -> bool {
+        self.lock_current().as_ref().is_some_and(|(a, _)| a == app_name)
+    }
+
     pub fn stop(&self, app_name: &str) {
         if let Some((app, stop)) = self.lock_current().as_ref()
             && app == app_name {

@@ -58,6 +58,11 @@ fn should_expire(signed_out: bool, offline: bool) -> bool {
 
 /// A game whose files are being downloaded (an update, a repair) isn't started, even from a
 /// desktop shortcut (spec §6t): it would run on half-written files.
+/// A game being moved (spec §6v) can't start until it's in its new place.
+pub(crate) fn move_blocks_play(moving: bool) -> Option<PlayError> {
+    moving.then(|| PlayError { message: "Wait for the move to finish.".into(), can_offline: false, signed_out: false })
+}
+
 pub(crate) fn download_blocks_play(has_job: bool) -> Option<PlayError> {
     has_job.then(|| PlayError { message: "Wait for its download to finish.".into(), can_offline: false, signed_out: false })
 }
@@ -74,7 +79,11 @@ pub async fn play_game(
     launch: tauri::State<'_, AppLaunch>,
     running: tauri::State<'_, AppRunning>,
     settings: tauri::State<'_, AppSettings>,
+    moving: tauri::State<'_, crate::moving::AppMove>,
 ) -> Result<(), PlayError> {
+    if let Some(e) = move_blocks_play(moving.is_moving(&app_name)) {
+        return Err(e);
+    }
     let result = launch_game(&app, app_name.clone(), offline, auth, library, install, launch, running, settings).await;
     if let Err(e) = &result {
         tracing::warn!("play {app_name} failed: {}", e.message);
@@ -144,6 +153,14 @@ mod tests {
         assert_eq!(e.message, "Wait for its download to finish.");
         assert!(!e.can_offline && !e.signed_out);
         assert!(download_blocks_play(false).is_none());
+    }
+
+    #[test]
+    fn a_game_being_moved_cant_be_played() {
+        let e = move_blocks_play(true).unwrap();
+        assert_eq!(e.message, "Wait for the move to finish.");
+        assert!(!e.can_offline && !e.signed_out);
+        assert!(move_blocks_play(false).is_none());
     }
 
     #[test]

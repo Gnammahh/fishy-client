@@ -2,6 +2,7 @@
 mod error;
 pub(crate) mod reader;
 pub mod limit;
+pub mod move_game;
 pub mod manifest;
 pub mod chunk;
 pub mod client;
